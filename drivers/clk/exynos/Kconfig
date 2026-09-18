@@ -30,3 +30,12 @@ config CLK_EXYNOS850
 	  on Samsung Exynos850 SoC.
 
 endmenu
+
+config CLK_EXYNOS9820
+	bool "Samsung Exynos9820 clock driver"
+	depends on ARCH_EXYNOS && CLK
+	select CLK_CCF
+	help
+	  Support the CMU_TOP, CMU_PERIC0 and CMU_FSYS1 clock blocks of the
+	  Samsung Exynos9820 SoC, which is what the console and the embedded
+	  UFS are fed from.
