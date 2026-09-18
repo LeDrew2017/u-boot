@@ -269,6 +269,24 @@ config PHY_EXYNOS_USBDRD
 	help
 	  Enable USB DRD PHY support for Exynos SoC series.
 
+config PHY_SAMSUNG_UFS
+	bool "Samsung SoC series UFS PHY driver"
+	depends on PHY && CLK
+	depends on ARCH_EXYNOS
+	select REGMAP
+	select SYSCON
+	help
+	  Enable the UFS PHY of the Samsung Exynos SoC series.  This is the
+	  part shared by every SoC of the family; the calibration data of a
+	  given SoC comes with the option for that SoC below.
+
+config PHY_EXYNOS9820_UFS
+	bool "Samsung Exynos9820 UFS PHY calibration data"
+	depends on PHY_SAMSUNG_UFS
+	help
+	  Add the UFS PHY calibration data of the Samsung Exynos9820 SoC,
+	  which is what the embedded storage of that SoC is reached over.
+
 config PHY_MTK_TPHY
 	bool "MediaTek T-PHY Driver"
 	depends on PHY
