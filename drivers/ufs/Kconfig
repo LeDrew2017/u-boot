@@ -73,6 +73,20 @@ config UFS_RENESAS_GEN5
 	  platform driver. UFS host on Renesas needs some vendor
 	  specific configuration before accessing the hardware.
 
+config UFS_EXYNOS
+	bool "Samsung Exynos specific hooks to the UFS controller driver"
+	depends on UFS
+	depends on CLK
+	depends on PHY_EXYNOS9820_UFS
+	help
+	  This selects the Samsung Exynos additions to the UFS host controller
+	  driver: the vendor's own register block, the clock the link periods
+	  are computed from, and the four calibration steps the link of this
+	  controller has to be taken through.
+
+	  Select this if you boot from the embedded storage of an Exynos SoC.
+	  If unsure, say N.
+
 config UFS_ROCKCHIP
 	bool "Rockchip specific hooks to UFS controller platform driver"
 	depends on UFS
