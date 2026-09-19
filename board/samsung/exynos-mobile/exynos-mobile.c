@@ -199,6 +199,28 @@ static void exynos_env_setup(void)
 	env_set("fdtfile", buf);
 }
 
+/*
+ * Where this phone keeps its storage.  Most of the family boots from eMMC, but
+ * the newer ones have UFS instead, which the block layer reaches over SCSI, so
+ * both are tried in turn rather than one being assumed.
+ */
+static struct blk_desc *exynos_get_boot_blk(const char **ifname, int devnum)
+{
+	static const char * const ifnames[] = { "mmc", "scsi" };
+	struct blk_desc *desc;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(ifnames); i++) {
+		desc = blk_get_dev(ifnames[i], devnum);
+		if (desc) {
+			*ifname = ifnames[i];
+			return desc;
+		}
+	}
+
+	return NULL;
+}
+
 static int exynos_blk_env_setup(void)
 {
 	const char *blk_ifname;
@@ -209,10 +231,9 @@ static int exynos_blk_env_setup(void)
 	static char dfu_string[32];
 	int i;
 
-	blk_ifname = "mmc";
-	blk_desc = blk_get_dev(blk_ifname, blk_dev);
+	blk_desc = exynos_get_boot_blk(&blk_ifname, blk_dev);
 	if (!blk_desc) {
-		log_err("%s: required mmc device not available\n", __func__);
+		log_err("%s: no block device to boot from\n", __func__);
 		return -ENODEV;
 	}
 
@@ -223,8 +244,8 @@ static int exynos_blk_env_setup(void)
 		if (!update_info.dfu_string &&
 		    !strncasecmp(info.name, "boot", strlen("boot"))) {
 			snprintf(dfu_string, sizeof(dfu_string),
-				 "mmc %d=u-boot.bin part %d %d", blk_dev,
-				 blk_dev, i);
+				 "%s %d=u-boot.bin part %d %d", blk_ifname,
+				 blk_dev, blk_dev, i);
 			update_info.dfu_string = dfu_string;
 		}
 
@@ -247,6 +268,12 @@ static int exynos_blk_env_setup(void)
 	return 0;
 }
 
+/*
+ * Fastboot is optional here: a phone whose storage this board cannot
+ * flash still has to boot, so the whole of it compiles away rather than
+ * holding the configuration hostage.
+ */
+#if CONFIG_IS_ENABLED(FASTBOOT)
 static int exynos_fastboot_setup(void)
 {
 	struct blk_desc *blk_dev;
@@ -262,10 +289,15 @@ static int exynos_fastboot_setup(void)
 	}
 	env_set_hex("fastboot_addr_r", addr);
 
+	/*
+	 * Flashing over fastboot goes to eMMC, so a phone that has none gets
+	 * fastboot without it rather than no boot at all.
+	 */
 	blk_dev = blk_get_dev("mmc", CONFIG_FASTBOOT_FLASH_MMC_DEV);
 	if (!blk_dev) {
-		log_err("%s: required mmc device not available\n", __func__);
-		return -ENODEV;
+		log_warning("%s: no mmc device, fastboot cannot flash\n",
+			    __func__);
+		return 0;
 	}
 
 	strcpy(buf, "fastboot_partition_alias_");
@@ -293,6 +325,12 @@ static int exynos_fastboot_setup(void)
 
 	return 0;
 }
+#else
+static int exynos_fastboot_setup(void)
+{
+	return 0;
+}
+#endif
 
 int board_fdt_blob_setup(void **fdtp)
 {
