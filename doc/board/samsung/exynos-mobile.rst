@@ -44,3 +44,4 @@ this step will vary depending on your target.
 	:maxdepth: 1
 
 	exynos-mobile/exynos7870
+	exynos-mobile/exynos9820

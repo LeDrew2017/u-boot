@@ -565,6 +565,20 @@ F:	drivers/clk/exynos/clk-exynos850.c
 F:	drivers/phy/phy-exynos-usbdrd.c
 F:	drivers/pinctrl/exynos/pinctrl-exynos850.c
 
+ARM SAMSUNG EXYNOS9820 SOC
+M:	Artur Szafraniec <ganggg111@gmail.com>
+S:	Maintained
+F:	arch/arm/dts/exynos9820-*
+F:	board/samsung/exynos-mobile/debug-exynos9820.config
+F:	configs/exynos9820-beyond2lte_defconfig
+F:	drivers/clk/exynos/clk-exynos9820.c
+F:	drivers/phy/phy-exynos9820-ufs.c
+F:	drivers/phy/phy-samsung-ufs.*
+F:	drivers/pinctrl/exynos/pinctrl-exynos9820.c
+F:	drivers/ufs/ufs-exynos.*
+F:	include/dt-bindings/clock/samsung,exynos9820.h
+F:	include/samsung-ufs-phy.h
+
 ARM SAMSUNG SOC DRIVERS
 M:	Sam Protsenko <semen.protsenko@linaro.org>
 S:	Maintained
