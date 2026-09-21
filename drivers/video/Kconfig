@@ -51,6 +51,28 @@ config VIDEO_FONT_SUN12X22
 	  Provides character bitmap data in header file.
 	  When selecting multiple fonts, you may want to enable CMD_SELECT_FONT too.
 
+config VIDEO_FONT_POLISH
+	bool "Polish letters in place of the box-drawing characters"
+	help
+	  Code page 437, which the console indexes the font by, has none of the
+	  letters Polish needs apart from o-acute, so each of the other sixteen
+	  is drawn as a question mark. With this, the console looks for them
+	  where the box-drawing characters normally sit, at 0xb0 to 0xbf.
+
+	  Only useful with a font built to carry them there, and only worth it
+	  on a board that draws its frames with ASCII rather than with those
+	  characters.
+
+config VIDEO_FONT_32X64
+	bool "32 x 64 font size"
+	help
+	  Font for video console driver, 32 x 64 pixels.
+	  Each pixel of the 16 x 32 font doubled in both directions, which is
+	  what a phone panel needs: at over 500 pixels per inch even the 16 x 32
+	  font draws a character under a millimetre wide, which is at the edge
+	  of being readable at all and past the edge of being photographable.
+	  Costs 64KB of image.
+
 config VIDEO_FONT_16X32
 	bool "16 x 32 font size"
 	help
@@ -997,6 +1019,20 @@ config VIDEO_SIMPLE
 	help
 	  Enables a simple generic display driver which utilizes the
 	  simple-framebuffer devicetree bindings.
+
+config VIDEO_EXYNOS_DECON_FB
+	bool "Framebuffer left running on Exynos phones"
+	imply VIDEO_DAMAGE
+	help
+	  Takes over the framebuffer that the primary boot loader of a Samsung
+	  phone leaves running, from the description it puts in the device
+	  tree, without programming any of the display pipeline.
+
+	  The panel of these phones only takes a new frame when the display
+	  controller is told to send one, and nothing is telling it that by the
+	  time U-Boot runs. This hands it that trigger on every sync, which is
+	  what it does more than the generic simple-framebuffer driver, and
+	  without which anything written to the screen stays invisible.
 
 	  This driver assumes that the display hardware has been initialized
 	  before u-boot starts, and u-boot will simply render to the pre-
