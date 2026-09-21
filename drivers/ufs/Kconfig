@@ -78,6 +78,7 @@ config UFS_EXYNOS
 	depends on UFS
 	depends on CLK
 	depends on PHY_EXYNOS9820_UFS
+	select BOUNCE_BUFFER
 	help
 	  This selects the Samsung Exynos additions to the UFS host controller
 	  driver: the vendor's own register block, the clock the link periods

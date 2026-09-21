@@ -528,6 +528,13 @@ struct ufs_hba_ops {
 				   enum ufs_notify_change_status);
 	int (*phy_initialization)(struct ufs_hba *hba);
 	int (*device_reset)(struct ufs_hba *hba);
+	/*
+	 * Called once a request has been laid out and before the doorbell is
+	 * rung, for hosts that have to be told what kind of request sits in a
+	 * slot.  @is_scsi_cmd separates a command meant for a logical unit
+	 * from a request meant for the device itself.
+	 */
+	void (*setup_xfer_req)(struct ufs_hba *hba, int tag, bool is_scsi_cmd);
 };
 
 enum ufshcd_quirks {
@@ -703,6 +710,15 @@ struct ufs_hba {
 	u32			intr_mask;
 	enum ufshcd_quirks	quirks;
 
+	/*
+	 * What the host demands of the buffer a transfer is read into or
+	 * written from: the most that one descriptor entry may cover, and the
+	 * boundary the buffer has to begin on.  A host that demands neither
+	 * leaves both at zero, and the core then keeps to its own limits.
+	 */
+	u32			max_segment_size;
+	u32			dma_alignment;
+
 	/* Virtual memory reference */
 	struct utp_transfer_cmd_desc *ucdl;
 	struct utp_transfer_req_desc *utrdl;
@@ -736,6 +752,13 @@ static inline int ufshcd_ops_get_max_pwr_mode(struct ufs_hba *hba,
 		return hba->ops->get_max_pwr_mode(hba, max_pwr_info);
 
 	return 0;
+}
+
+static inline void ufshcd_ops_setup_xfer_req(struct ufs_hba *hba, int tag,
+					    bool is_scsi_cmd)
+{
+	if (hba->ops && hba->ops->setup_xfer_req)
+		hba->ops->setup_xfer_req(hba, tag, is_scsi_cmd);
 }
 
 static inline int ufshcd_ops_hce_enable_notify(struct ufs_hba *hba,
