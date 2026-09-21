@@ -24,6 +24,12 @@
 #define PRDT_PREFETCH_EN		BIT(31)
 #define PRDT_SET_SIZE(x)		((x) & 0x1f)
 
+/* The unit this host counts a transfer in, and so the boundary a buffer
+ * has to begin on.  Upstream Linux calls it DATA_UNIT_SIZE and uses it for
+ * both, the second following directly from the first.
+ */
+#define DATA_UNIT_SIZE			4096
+
 #define HCI_1US_TO_CNT_VAL		0x0c
 #define CNT_VAL_1US_MASK		0x3ff
 
@@ -83,5 +89,18 @@
  */
 #define TX_LANE_0			0
 #define RX_LANE_0			4
+
+/*
+ * The protector block.  Its security unit decides what of memory the
+ * controller may reach, and until region zero is opened it may reach none of
+ * it, so a transfer request is fetched from nowhere and never completes.
+ * Offsets are the vendor's own for this SoC.
+ */
+#define UFSPRSECURITY			0x010
+#define NSSMU				BIT(14)
+#define UFSPSBEGIN0			0x200
+#define UFSPSEND0			0x204
+#define UFSPSLUN0			0x208
+#define UFSPSCTRL0			0x20c
 
 #endif /* __UFS_EXYNOS_H__ */

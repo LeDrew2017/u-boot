@@ -74,40 +74,32 @@
 		 * 3040, four bytes to a pixel.
 		 */
 		framebuffer@ca000000 {
-			compatible = "simple-framebuffer";
+			compatible = "samsung,exynos9820-fb",
+				     "simple-framebuffer";
 			reg = <0x0 0xca000000 (1440 * 3040 * 4)>;
 			width = <1440>;
 			height = <3040>;
 			stride = <(1440 * 4)>;
 			format = "a8r8g8b8";
+
+			/*
+			 * The panel is a command mode one, so something has
+			 * to tell this controller to send each new frame or
+			 * nothing written above is ever seen.
+			 */
+			samsung,decon = <&decon0>;
 		};
 	};
 };
 
 &soc {
-	/*
-	 * The clock block the embedded storage hangs off.  Three of its gates
-	 * matter: the controller clock, the clock of the link, whose rate every
-	 * timing of that link is computed from, and the one for the encryption
-	 * unit, which a boot loader does not use.
-	 */
-	cmu_fsys1: clock-controller@13c00000 {
-		compatible = "samsung,exynos9820-cmu-fsys1";
-		reg = <0x13c00000 0x8000>;
-		#clock-cells = <1>;
-
-		clocks = <&oscclk>,
-			 <&cmu_top CLK_GOUT_CMU_FSYS1_BUS>,
-			 <&cmu_top CLK_DOUT_CMU_FSYS1_UFS_EMBD>;
-		clock-names = "oscclk", "bus", "ufs_embd";
-	};
-
 	ufs: ufs@13d60000 {
 		compatible = "samsung,exynos9820-ufs";
 		reg = <0x13d60000 0x200>,	/* standard host controller */
 		      <0x13d61100 0x200>,	/* the vendor's own block   */
 		      <0x13d50000 0x8000>,	/* UniPro                   */
-		      <0x13d70000 0x100>;	/* encryption unit, unused  */
+		      <0x13d70000 0x100>,	/* protector, what we may see */
+		      <0x13c10700 0x4>;		/* the cache coherency bits  */
 		interrupts = <GIC_SPI 249 IRQ_TYPE_LEVEL_HIGH>;
 
 		clocks = <&cmu_fsys1 CLK_GOUT_FSYS1_UFS_EMBD_I_ACLK>,
