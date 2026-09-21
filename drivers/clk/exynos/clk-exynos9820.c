@@ -206,10 +206,6 @@ static const struct samsung_div_clock top_div_clks[] = {
 	    "fout_pll_shared3", CLK_CON_DIV_PLL_SHARED3_DIV2, 0, 1),
 	DIV(CLK_DOUT_PLL_SHARED4_DIV2, "dout_pll_shared4_div2",
 	    "fout_pll_shared4", CLK_CON_DIV_PLL_SHARED4_DIV2, 0, 1),
-	DIV(CLK_DOUT_CMU_PERIC0_BUS, "dout_cmu_peric0_bus",
-	    "gout_cmu_peric0_bus", CLK_CON_DIV_CLKCMU_PERIC0_BUS, 0, 4),
-	DIV(CLK_DOUT_CMU_PERIC0_IP, "dout_cmu_peric0_ip",
-	    "gout_cmu_peric0_ip", CLK_CON_DIV_CLKCMU_PERIC0_IP, 0, 4),
 };
 
 static const struct samsung_gate_clock top_gate_clks[] = {
@@ -303,6 +299,13 @@ static const struct samsung_div_clock top_div_apm_clks[] = {
 	    CLK_CON_DIV_CLKCMU_APM_BUS, 0, 2),
 };
 
+static const struct samsung_div_clock top_div_peric0_clks[] = {
+	DIV(CLK_DOUT_CMU_PERIC0_BUS, "dout_cmu_peric0_bus",
+	    "gout_cmu_peric0_bus", CLK_CON_DIV_CLKCMU_PERIC0_BUS, 0, 4),
+	DIV(CLK_DOUT_CMU_PERIC0_IP, "dout_cmu_peric0_ip",
+	    "gout_cmu_peric0_ip", CLK_CON_DIV_CLKCMU_PERIC0_IP, 0, 4),
+};
+
 static const struct samsung_div_clock top_div_peris_clks[] = {
 	DIV(CLK_DOUT_CMU_PERIS_BUS, "dout_cmu_peris_bus", "gout_cmu_peris_bus",
 	    CLK_CON_DIV_CLKCMU_PERIS_BUS, 0, 4),
@@ -331,6 +334,7 @@ static const struct samsung_clk_group top_cmu_clks[] = {
 	{ S_CLK_FFACTOR, top_ffactor_usb_clks,
 	  ARRAY_SIZE(top_ffactor_usb_clks) },
 	{ S_CLK_DIV, top_div_apm_clks, ARRAY_SIZE(top_div_apm_clks) },
+	{ S_CLK_DIV, top_div_peric0_clks, ARRAY_SIZE(top_div_peric0_clks) },
 	{ S_CLK_DIV, top_div_peris_clks, ARRAY_SIZE(top_div_peris_clks) },
 	{ S_CLK_DIV, top_div_dpu_clks, ARRAY_SIZE(top_div_dpu_clks) },
 	{ S_CLK_MUX, top_mux_dpu_clks, ARRAY_SIZE(top_mux_dpu_clks) },
