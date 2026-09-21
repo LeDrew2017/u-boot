@@ -23,6 +23,7 @@
  */
 
 #include <dt-bindings/clock/samsung,exynos9820.h>
+#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
@@ -46,6 +47,8 @@
 		pinctrl5 = &pinctrl_peric0;
 		pinctrl6 = &pinctrl_peric1;
 		pinctrl7 = &pinctrl_vts;
+		serial0 = &serial0;
+		serial1 = &serial1;
 	};
 
 	/*
@@ -213,6 +216,20 @@
 		#size-cells = <1>;
 		ranges = <0x0 0x0 0x0 0x20000000>;
 
+		/*
+		 * The memory the firmware and the processor pass messages through.
+		 * Its size is the one the vendor states for this SoC; the channel
+		 * configuration sits at an offset inside it that the protocol driver
+		 * knows from the compatible.
+		 */
+		apm_sram: sram@2039000 {
+			compatible = "mmio-sram";
+			reg = <0x2039000 0x30000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x2039000 0x30000>;
+		};
+
 		chipid@10000000 {
 			compatible = "samsung,exynos9820-chipid",
 				     "samsung,exynos850-chipid";
@@ -323,6 +340,14 @@
 				 <&cmu_peric0 CLK_GOUT_PERIC0_USI03_USI_IPCLK>;
 			clock-names = "pclk", "ipclk";
 			samsung,sysreg = <&sysreg_peric0 0x101c>;
+			/*
+			 * Without this the block keeps its automatic clock stop, and
+			 * a master that has no clock cannot drive the line it is
+			 * supposed to clock.  Measured on the phone: with the property
+			 * the bus raises interrupts and the controller reports the
+			 * result of a transfer; without it the block is silent.
+			 */
+			samsung,clkreq-on;
 			status = "disabled";
 
 			hsi2c10: i2c@104b0000 {
@@ -342,10 +367,144 @@
 			};
 		};
 
+		cmu_peric1: clock-controller@10800000 {
+			compatible = "samsung,exynos9820-cmu-peric1";
+			reg = <0x10800000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_DOUT_CMU_PERIC1_BUS>,
+				 <&cmu_top CLK_DOUT_CMU_PERIC1_IP>;
+			clock-names = "oscclk", "bus", "ip";
+		};
+
+		/* Holds the mode register the USI blocks of this domain use. */
+		sysreg_peric1: syscon@10820000 {
+			compatible = "samsung,exynos9820-peric1-sysreg",
+				     "syscon";
+			reg = <0x10820000 0x2000>;
+			clocks = <&cmu_peric1 CLK_GOUT_PERIC1_SYSREG_PERIC1_PCLK>;
+		};
+
 		pinctrl_peric1: pinctrl@10830000 {
 			compatible = "samsung,exynos9820-pinctrl";
 			reg = <0x10830000 0x1000>;
 			interrupts = <GIC_SPI 407 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		/*
+		 * The Bluetooth controller hangs off a serial port, and that port is
+		 * one mode of a USI block, the same kind of block the I2C buses above
+		 * use.  The mode register sits in the PERIC1 system register at
+		 * offset 0x1000, the window the vendor tree calls usi_uart_bt.
+		 */
+		usi_uart_bt: usi@108400c0 {
+			compatible = "samsung,exynos9820-usi",
+				     "samsung,exynos850-usi";
+			reg = <0x108400c0 0x20>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			clocks = <&cmu_peric1 CLK_GOUT_PERIC1_UART_BT_PCLK>,
+				 <&cmu_peric1 CLK_GOUT_PERIC1_UART_BT_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_peric1 0x1000>;
+			/*
+			 * The same reason as on the I2C blocks above: without this the
+			 * block keeps its automatic clock stop.  Carried over from
+			 * those buses, where it was measured on the phone.
+			 */
+			samsung,clkreq-on;
+			status = "disabled";
+
+			serial1: serial@10840000 {
+				compatible = "samsung,exynos9820-uart",
+					     "samsung,exynos8895-uart";
+				/*
+				 * The window stops where the USI one starts: were
+				 * it any longer, both drivers would request the
+				 * same memory and the second one would be turned
+				 * away.
+				 */
+				reg = <0x10840000 0xc0>;
+				interrupts = <GIC_SPI 408 IRQ_TYPE_LEVEL_HIGH>;
+				clocks = <&cmu_peric1 CLK_GOUT_PERIC1_UART_BT_PCLK>,
+					 <&cmu_peric1 CLK_GOUT_PERIC1_UART_BT_IPCLK>;
+				clock-names = "uart", "clk_uart_baud0";
+				samsung,uart-fifosize = <256>;
+				pinctrl-0 = <&uart1_bus>;
+				pinctrl-names = "default";
+				status = "disabled";
+			};
+		};
+
+		cmu_fsys0a: clock-controller@10a00000 {
+			compatible = "samsung,exynos9820-cmu-fsys0a";
+			reg = <0x10a00000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_DOUT_CMU_FSYS0A_BUS>,
+				 <&cmu_top CLK_DOUT_CMU_FSYS0A_USB31DRD>,
+				 <&cmu_top CLK_DOUT_CMU_FSYS0A_USBDP_DEBUG>;
+			clock-names = "oscclk", "bus", "usb31drd", "usbdp_debug";
+		};
+
+		/*
+		 * Only the USB 2.0 window of this PHY is described.  The vendor
+		 * gives the block three windows and calls it a combined PHY: the
+		 * other two carry the SuperSpeed lanes and the DisplayPort side,
+		 * and driving them needs calibration tables that are in none of
+		 * the sources this series is built from.  A port that enumerates
+		 * at high speed is worth more than a window nobody writes.
+		 */
+		usbdrd_phy: phy@10b00000 {
+			compatible = "samsung,exynos9820-usbdrd-phy";
+			reg = <0x10b00000 0x200>;
+			#phy-cells = <1>;
+
+			clocks = <&cmu_fsys0a CLK_GOUT_FSYS0A_USB31DRD_ACLK_PHYCTRL>,
+				 <&oscclk>;
+			clock-names = "phy", "ref";
+
+			samsung,pmu-syscon = <&pmu_system_controller>;
+			status = "disabled";
+		};
+
+		usbdrd: usb@10c00000 {
+			compatible = "samsung,exynos9820-dwusb3",
+				     "samsung,exynos850-dwusb3";
+			ranges = <0x0 0x10c00000 0x10000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			clocks = <&cmu_fsys0a CLK_GOUT_FSYS0A_USB31DRD_BUS_CLK_EARLY>,
+				 <&cmu_fsys0a CLK_GOUT_FSYS0A_USB31DRD_I_USB31DRD_REF_CLK_40>;
+			clock-names = "bus_early", "ref";
+			status = "disabled";
+
+			usbdrd_dwc3: usb@0 {
+				compatible = "snps,dwc3";
+				reg = <0x0 0x10000>;
+				interrupts = <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH>;
+				phys = <&usbdrd_phy 0>;
+				phy-names = "usb2-phy";
+				/*
+				 * A suspended PHY stops driving the line, and this
+				 * board has nothing to wake it up: the port runs as
+				 * a peripheral with no Type-C driver, so nothing
+				 * tells the controller that a cable is attached.
+				 * Measured on a Galaxy S10+: after a reboot, with
+				 * the cable never touched, the controller sits in
+				 * "not attached" and the host sees no device at all,
+				 * while unplugging and replugging brings it back.
+				 * The Exynos-derived port in tree, Google gs101,
+				 * disables the suspend for the same reason.
+				 */
+				snps,has-lpm-erratum;
+				snps,dis_u2_susphy_quirk;
+			};
 		};
 
 		pinctrl_fsys0: pinctrl@13030000 {
@@ -354,10 +513,145 @@
 			interrupts = <GIC_SPI 240 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
+		cmu_fsys1: clock-controller@13c00000 {
+			compatible = "samsung,exynos9820-cmu-fsys1";
+			reg = <0x13c00000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_GOUT_CMU_FSYS1_BUS>,
+				 <&cmu_top CLK_GOUT_CMU_FSYS1_MMC_CARD>,
+				 <&cmu_top CLK_DOUT_CMU_FSYS1_PCIE>,
+				 <&cmu_top CLK_DOUT_CMU_FSYS1_UFS_CARD>,
+				 <&cmu_top CLK_DOUT_CMU_FSYS1_UFS_EMBD>;
+			clock-names = "oscclk", "bus", "mmc_card", "pcie",
+				      "ufs_card", "ufs_embd";
+		};
+
+		sysreg_fsys1: syscon@13c10000 {
+			compatible = "samsung,exynos9820-fsys1-sysreg",
+				     "syscon";
+			reg = <0x13c10000 0x2000>;
+			clocks = <&cmu_fsys1 CLK_GOUT_FSYS1_SYSREG_FSYS1_PCLK>;
+		};
+
 		pinctrl_fsys1: pinctrl@13c40000 {
 			compatible = "samsung,exynos9820-pinctrl";
 			reg = <0x13c40000 0x1000>;
 			interrupts = <GIC_SPI 251 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		ufs_0: ufs@13d60000 {
+			compatible = "samsung,exynos9820-ufs";
+			reg = <0x13d60000 0x200>,
+			      <0x13d61100 0x200>,
+			      <0x13d50000 0x8000>,
+			      <0x13d70000 0x100>;
+			reg-names = "hci", "vs_hci", "unipro", "ufsp";
+			interrupts = <GIC_SPI 249 IRQ_TYPE_LEVEL_HIGH>;
+
+			clocks = <&cmu_fsys1 CLK_GOUT_FSYS1_UFS_EMBD_I_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_FSYS1_UFS_EMBD_I_CLK_UNIPRO>;
+			clock-names = "core_clk", "sclk_unipro_main";
+			/*
+			 * Without this the core never puts the two clocks above on the
+			 * list the host driver reads them from: the parser that fills it
+			 * returns early when no table is given, the driver then finds an
+			 * empty list and reports success without having read a single
+			 * rate, and the link is asked to start on a period of zero.  A
+			 * pair of zeroes means no scaling, which is what every other SoC
+			 * of this family writes here.
+			 */
+			freq-table-hz = <0 0>, <0 0>;
+
+			pinctrl-names = "default";
+			pinctrl-0 = <&ufs_rst_n &ufs_refclk_out>;
+
+			phys = <&ufs_0_phy>;
+			phy-names = "ufs-phy";
+
+			/*
+			 * The bits that would put this controller on the coherent
+			 * path.  Without a dma-coherent property beside them the
+			 * driver clears them, which is what the descriptors of this
+			 * driver are kept for.
+			 */
+			samsung,sysreg = <&sysreg_fsys1 0x700>;
+
+			status = "disabled";
+		};
+
+		ufs_0_phy: phy@13d64000 {
+			compatible = "samsung,exynos9820-ufs-phy";
+			/*
+			 * The vendor gives this window 0x800, which covers the first
+			 * lane only, while its own calibration reaches past that on
+			 * the second one.  A page is asked for here instead.
+			 */
+			reg = <0x13d64000 0x1000>;
+			reg-names = "phy-pma";
+			#phy-cells = <0>;
+
+			/*
+			 * UNVERIFIED: the reference this PHY locks to is taken to be
+			 * the board oscillator, which is what the pin beside it
+			 * carries out to the device.  The vendor describes no phy of
+			 * its own, so there is nothing to read this off; confirm it
+			 * by reading the lock status of the PHY with that oscillator
+			 * gated away.
+			 */
+			clocks = <&oscclk>;
+			clock-names = "ref_clk";
+
+			samsung,pmu-syscon = <&pmu_system_controller 0x724>;
+		};
+
+		/*
+		 * The first of the two PCIe controllers of this SoC, and the only
+		 * one wired on this board: the combined Wi-Fi and Bluetooth chip
+		 * answers on it, one lane at Gen1.  The second controller is left
+		 * out, because nothing is attached to it here.
+		 *
+		 * Five windows, of which the DesignWare core claims three by name
+		 * and the driver maps the two halves of the PHY itself.  The
+		 * addresses are the ones the vendor tree gives.
+		 */
+		pcie0: pcie@13ed0000 {
+			compatible = "samsung,exynos9820-pcie";
+			reg = <0x13ed0000 0x1000>,
+			      <0x13f00000 0x1000>,
+			      <0x14ffe000 0x2000>,
+			      <0x13ee0000 0x11000>;
+			reg-names = "elbi", "dbi", "config", "phy";
+			interrupts = <GIC_SPI 253 IRQ_TYPE_LEVEL_HIGH>;
+
+			device_type = "pci";
+			#address-cells = <3>;
+			#size-cells = <2>;
+			ranges = <0x82000000 0 0x14000000 0x14000000 0 0x00ff0000>;
+			bus-range = <0x00 0xff>;
+			num-lanes = <1>;
+			max-link-speed = <1>;
+
+			#interrupt-cells = <1>;
+			interrupt-map-mask = <0 0 0 0>;
+			interrupt-map = <0 0 0 0 &gic GIC_SPI 253
+					 IRQ_TYPE_LEVEL_HIGH>;
+
+			clocks = <&cmu_fsys1 CLK_GOUT_FSYS1_PCIE_GEN2_DBI_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_FSYS1_PCIE_GEN2_MSTR_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_FSYS1_PCIE_GEN2_SLV_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_FSYS1_PCIE_GEN2_PHY_REFCLK_IN>,
+				 <&cmu_fsys1 CLK_GOUT_FSYS1_PCIE_IA_GEN2_I_CLK>;
+
+			samsung,pmu-syscon = <&pmu_system_controller>;
+			samsung,fsys-sysreg = <&sysreg_fsys1>;
+
+			pinctrl-0 = <&pcie0_clkreq_pins>, <&pcie0_perst_pins>;
+			pinctrl-names = "default";
+			reset-gpios = <&gpf2 2 GPIO_ACTIVE_HIGH>;
+
+			status = "disabled";
 		};
 
 		/*
@@ -401,6 +695,7 @@
 				     "samsung,exynos7-pmu",
 				     "syscon";
 			reg = <0x15860000 0x10000>;
+			samsung,pmu-intr-gen-syscon = <&pmu_intr_gen>;
 
 			poweroff: syscon-poweroff {
 				compatible = "syscon-poweroff";
@@ -408,6 +703,21 @@
 				offset = <0x030c>; /* PS_HOLD_CONTROL */
 				mask = <0x100>;
 				value = <0x0>;
+			};
+
+			/*
+			 * What the bootloader reads after a reset to learn where it
+			 * should go.  The values are the ones the vendor driver
+			 * writes: a fixed prefix and the number of the mode.
+			 */
+			reboot_mode: reboot-mode {
+				compatible = "syscon-reboot-mode";
+				offset = <0x080c>;
+				mode-download = <0x12345671>;
+				mode-upload = <0x12345672>;
+				mode-charging = <0x12345673>;
+				mode-recovery = <0x12345674>;
+				mode-bootloader = <0x1234567d>;
 			};
 
 			reboot: syscon-reboot {
@@ -435,6 +745,32 @@
 			label = "DPU";
 		};
 
+		/*
+		 * Where the per-core interrupt block sits.  The firmware does not
+		 * bring a core up on the PSCI call alone: the host has to lift the
+		 * block of that core here first, which is what the vendor power
+		 * sequences do before every core they start.
+		 */
+		pmu_intr_gen: syscon@15870000 {
+			compatible = "samsung,exynos9820-pmu-intr-gen",
+				     "syscon";
+			reg = <0x15870000 0x10000>;
+		};
+
+		/*
+		 * The doorbell the processor rings to make the firmware look at the
+		 * memory above.  It carries no payload of its own, which is why the
+		 * driver needs no channel number here.
+		 */
+		ap2apm_mailbox: mailbox@15900000 {
+			compatible = "samsung,exynos9820-mbox";
+			reg = <0x15900000 0x1000>;
+			interrupts = <GIC_SPI 40 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_apm CLK_GOUT_APM_MAILBOX_APM_AP_PCLK>;
+			clock-names = "pclk";
+			#mbox-cells = <0>;
+		};
+
 		cmu_cmgp: clock-controller@15c00000 {
 			compatible = "samsung,exynos9820-cmu-cmgp";
 			reg = <0x15c00000 0x8000>;
@@ -443,6 +779,25 @@
 			clocks = <&oscclk>,
 				 <&cmu_apm CLK_DOUT_CMU_CMGP_BUS>;
 			clock-names = "oscclk", "bus";
+		};
+
+		/*
+		 * Holds the mode registers the USI blocks of this domain use.
+		 * The address is read, not worked out: the vendor tree names
+		 * these registers one by one, usi_00_cmgp at 0x15c22000 through
+		 * usi_03_cmgp_i2c at 0x15c22034, each as its own node.  That
+		 * matters here, because on this SoC a write to a wrong system
+		 * register is how an external abort is earned.
+		 *
+		 * The window starts at the first of those registers rather than
+		 * at the start of the block, because where the block starts is
+		 * exactly the part no source states.
+		 */
+		sysreg_cmgp: syscon@15c22000 {
+			compatible = "samsung,exynos9820-cmgp-sysreg",
+				     "syscon";
+			reg = <0x15c22000 0x1000>;
+			clocks = <&cmu_cmgp CLK_GOUT_CMGP_SYSREG_CMGP_PCLK>;
 		};
 
 		pinctrl_cmgp: pinctrl@15c30000 {
@@ -460,21 +815,91 @@
 		 * This bus stays awake with the CMGP domain, which is why the
 		 * display PMIC hangs off it rather than off a PERIC bus: the panel
 		 * rails have to be reachable while the rest sleeps.
+		 *
+		 * The controller below is the dedicated I2C half of a CMGP
+		 * channel, not the USI half, but it is wrapped the same way and
+		 * has its own mode register, named usi_02_cmgp_i2c by the vendor.
+		 * Mainline describes every such controller like this, dedicated or
+		 * not; see the three hsi2c blocks of exynos850.  Measured on the
+		 * phone without this node: the block stays in reset, the driver's
+		 * writes never land, and the bus raises no interrupt at all.
 		 */
-		hsi2c2: i2c@15d50000 {
-			compatible = "samsung,exynos9820-hsi2c",
-				     "samsung,exynosautov9-hsi2c";
-			reg = <0x15d50000 0x1000>;
-			interrupts = <GIC_SPI 81 IRQ_TYPE_LEVEL_HIGH>;
+		usi_cmgp2: usi@15d500c0 {
+			compatible = "samsung,exynos9820-usi",
+				     "samsung,exynos850-usi";
+			reg = <0x15d500c0 0x20>;
+			ranges;
 			#address-cells = <1>;
-			#size-cells = <0>;
+			#size-cells = <1>;
 
-			clocks = <&cmu_cmgp CLK_GOUT_CMGP_I2C_CMGP2_IPCLK>,
-				 <&cmu_cmgp CLK_GOUT_CMGP_I2C_CMGP2_PCLK>;
-			clock-names = "hsi2c", "hsi2c_pclk";
-			pinctrl-0 = <&hsi2c2_bus>;
-			pinctrl-names = "default";
+			clocks = <&cmu_cmgp CLK_GOUT_CMGP_I2C_CMGP2_PCLK>,
+				 <&cmu_cmgp CLK_GOUT_CMGP_I2C_CMGP2_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_cmgp 0x24>;
+			samsung,clkreq-on;
 			status = "disabled";
+
+			hsi2c2: i2c@15d50000 {
+				compatible = "samsung,exynos9820-hsi2c",
+					     "samsung,exynosautov9-hsi2c";
+				reg = <0x15d50000 0xc0>;
+				interrupts = <GIC_SPI 81 IRQ_TYPE_LEVEL_HIGH>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				clocks = <&cmu_cmgp CLK_GOUT_CMGP_I2C_CMGP2_IPCLK>,
+					 <&cmu_cmgp CLK_GOUT_CMGP_I2C_CMGP2_PCLK>;
+				clock-names = "hsi2c", "hsi2c_pclk";
+				pinctrl-0 = <&hsi2c2_bus>;
+				pinctrl-names = "default";
+				status = "disabled";
+			};
+		};
+
+		/*
+		 * The bus the main PMIC's companion sits on.  Like the display
+		 * PMIC's bus above it, it stays awake with the CMGP domain, which
+		 * is what a fuel gauge needs: the charge it counts has to go on
+		 * being counted while the rest of the chip sleeps.
+		 *
+		 * This block is a USI, not a dedicated I2C like the one before
+		 * it, so a register outside it picks whether it speaks I2C, SPI
+		 * or UART, and the driver behind that register is also the one
+		 * that releases the block from reset.  Without the node below
+		 * nothing does either, and it shows: measured on the phone, this
+		 * bus raised not one interrupt, while the touchscreen bus, which
+		 * does have such a node, raised two.
+		 */
+		usi_cmgp3: usi@15d600c0 {
+			compatible = "samsung,exynos9820-usi",
+				     "samsung,exynos850-usi";
+			reg = <0x15d600c0 0x20>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			clocks = <&cmu_cmgp CLK_GOUT_CMGP_USI_CMGP3_PCLK>,
+				 <&cmu_cmgp CLK_GOUT_CMGP_USI_CMGP3_IPCLK>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_cmgp 0x30>;
+			samsung,clkreq-on;
+			status = "disabled";
+
+			hsi2c45: i2c@15d60000 {
+				compatible = "samsung,exynos9820-hsi2c",
+					     "samsung,exynosautov9-hsi2c";
+				reg = <0x15d60000 0xc0>;
+				interrupts = <GIC_SPI 82 IRQ_TYPE_LEVEL_HIGH>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				clocks = <&cmu_cmgp CLK_GOUT_CMGP_USI_CMGP3_IPCLK>,
+					 <&cmu_cmgp CLK_GOUT_CMGP_USI_CMGP3_PCLK>;
+				clock-names = "hsi2c", "hsi2c_pclk";
+				pinctrl-0 = <&hsi2c45_bus>;
+				pinctrl-names = "default";
+				status = "disabled";
+			};
 		};
 
 		pinctrl_aud: pinctrl@18c60000 {
@@ -668,6 +1093,23 @@
 
 			clocks = <&oscclk>;
 			clock-names = "oscclk";
+		};
+	};
+
+	/*
+	 * The firmware on the Active Power Manager, and the only way to reach the
+	 * main PMIC of this board: it is not on a bus of the processor at all.
+	 * The vendor describes it as sitting on a SPEEDY channel of this firmware
+	 * rather than of the CPU, and leaves the SPEEDY controllers disabled.
+	 * Everything the board powers, the touchscreen rails among it, hangs off
+	 * the other end of this mailbox.
+	 */
+	firmware {
+		acpm_ipc: power-management {
+			compatible = "samsung,exynos9820-acpm-ipc";
+			#clock-cells = <1>;
+			mboxes = <&ap2apm_mailbox>;
+			shmem = <&apm_sram>;
 		};
 	};
 

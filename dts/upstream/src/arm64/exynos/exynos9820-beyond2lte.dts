@@ -70,10 +70,18 @@
 		 * the boot loader itself passes on this phone: the vendor kernel
 		 * receives "s3cfb.bootloaderfb=0xca000000" on its command line.
 		 */
-		framebuffer0: framebuffer@ca000000 {
+		framebuffer0: framebuffer@ca000080 {
 			compatible = "simple-framebuffer";
-			reg = <0x0 0xca000000 (1440 * 3040 * 4)>;
-			width = <1440>;
+			/*
+			 * The panel curves along both long edges, so the outermost
+			 * columns are distorted and hard to hit with a finger.  The
+			 * text console cannot offset its own area, so the buffer is
+			 * described 32 pixels narrower on each side instead: the
+			 * start moves by that many pixels and the line length stays
+			 * as the hardware has it.
+			 */
+			reg = <0x0 0xca000080 ((1440 * 3040 - 32) * 4)>;
+			width = <1376>;
 			height = <3040>;
 			stride = <(1440 * 4)>;
 			format = "a8r8g8b8";
@@ -226,6 +234,37 @@
 	};
 };
 
+/*
+ * The cell, described because the charger has to be told what it is
+ * charging.  Every number here is read from the vendor tree of this exact
+ * phone rather than from a datasheet of a similar one: the end of charge
+ * voltage is battery,chg_float_voltage, the capacity is
+ * battery,battery_full_capacity, the charge current is
+ * battery,max_charging_current and the current at which the charge counts
+ * as finished is full_check_current_1st.
+ *
+ * The cell itself agrees: an EB-BG975ABU is labelled 4000 mAh rated,
+ * 3.85 V nominal, and a charging limit of 4.40 V.  The limit is what the
+ * cell survives, not what it is charged to, and the vendor stops at 4.35 V;
+ * that margin is where the life of the cell comes from, so the lower number
+ * is the one described here and it is not a rounding to fix later.
+ *
+ * voltage-min-design-microvolt is left out.  The vendor tree never states a
+ * cutoff as a voltage, and a number invented here would be the one thing in
+ * this node that nothing measured.
+ */
+/ {
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		charge-full-design-microamp-hours = <4000000>;
+		voltage-max-design-microvolt = <4350000>;
+		constant-charge-voltage-max-microvolt = <4350000>;
+		constant-charge-current-max-microamp = <2850000>;
+		charge-term-current-microamp = <400000>;
+	};
+};
+
 &decon0 {
 	status = "okay";
 };
@@ -256,7 +295,7 @@
 	status = "okay";
 
 	touchscreen@48 {
-		compatible = "samsung,s6sy761";
+		compatible = "samsung,s6sy771";
 		reg = <0x48>;
 
 		avdd-supply = <&reg_tsp_avdd>;
@@ -313,6 +352,59 @@
 	};
 };
 
+/*
+ * The companion chip of the main PMIC: the fuel gauge, which answers how
+ * much charge is left, and the charger, which puts it back.  The charger
+ * needs a cell to charge against, so it points at the battery node above,
+ * whose numbers come from the vendor tree of this phone.
+ *
+ * The address of the fuel gauge started out as an analogy with the only
+ * other board in mainline carrying this chip, a Galaxy S9, because the
+ * vendor sources for this phone never put the fuel gauge on a bus at all:
+ * they hang it in the root of the tree with no address and bind it to the
+ * battery by name.  It has since been measured on the phone, by driving
+ * this bus by hand over its own pins: 0x36 answers, and so do 0x66 for the
+ * companion chip and 0x69 beside them.  The analogy held.
+ *
+ * maxim,rsns-microohm is not guessed either, it is derived from what the
+ * gauge itself reports.  The vendor gives the resistor as a plain index
+ * rather than as a resistance, so the value comes from the measurement:
+ * with the driver default of 10 mohm the gauge reported a design capacity
+ * of 1979 mAh for a cell labelled 4000 mAh, and that ratio is the resistor.
+ * Half the assumed resistance gives twice the reported capacity, so 5 mohm
+ * it is, and the reported capacity then lands on the printed one.
+ */
+&hsi2c45 {
+	status = "okay";
+
+	max77705: pmic@66 {
+		compatible = "maxim,max77705";
+		reg = <0x66>;
+		interrupt-parent = <&gpa1>;
+		interrupts = <6 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		pinctrl-0 = <&pmic_irq>;
+		pinctrl-names = "default";
+	};
+
+	fuel-gauge@36 {
+		compatible = "maxim,max77705-battery";
+		reg = <0x36>;
+		maxim,rsns-microohm = <5000>;
+		interrupt-parent = <&max77705>;
+		interrupts = <2>;
+	};
+
+	charger@69 {
+		compatible = "maxim,max77705-charger";
+		reg = <0x69>;
+		monitored-battery = <&battery>;
+		interrupt-parent = <&max77705>;
+		interrupts = <0>;
+	};
+};
+
 &oscclk {
 	clock-frequency = <26000000>;
 };
@@ -354,12 +446,121 @@
 	};
 };
 
+&pinctrl_alive {
+	pmic_irq: pmic-irq-pins {
+		samsung,pins = "gpa1-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+};
+
+/ {
+	reg_usb_dummy: regulator-usb-dummy {
+		compatible = "regulator-fixed";
+		regulator-name = "usb_dummy";
+	};
+};
+
 &serial0 {
+	status = "okay";
+};
+
+/*
+ * The Bluetooth controller answers on the serial port of the PERIC1 USI
+ * block.  Three lines go with the port: the one the chip powers up from, the
+ * one the host pokes to wake the controller, and the one the controller pokes
+ * to wake the host.  The last one is an interrupt, so it is described as one
+ * rather than as the deprecated gpio property.
+ */
+&serial1 {
+	status = "okay";
+
+	bluetooth {
+		compatible = "brcm,bcm4375-bt";
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_en_pins>, <&bt_btwake_pins>,
+			    <&bt_hostwake_pins>;
+		shutdown-gpios = <&gpm8 0 GPIO_ACTIVE_HIGH>;
+		device-wakeup-gpios = <&gpg2 0 GPIO_ACTIVE_HIGH>;
+		interrupts-extended = <&gpa2 3 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "host-wakeup";
+	};
+};
+
+&ufs_0 {
+	status = "okay";
+};
+
+/*
+ * The port is described as peripheral only.  It is wired as dual role and
+ * the phone changes roles with a USB-C controller sitting on the max77705,
+ * which nothing in this series can reach; a dual role port without that
+ * controller waits for a role that never arrives.  Peripheral is the half
+ * that works with a plain cable to a PC, and it is the half this series
+ * needs to be able to report anything about itself.
+ *
+ * The supplies are named against a stand-in.  They really come from rails
+ * of the main PMIC, which sits behind the ACPM mailbox and which nothing
+ * here can reach, and the driver would be happy with the dummy the
+ * regulator core hands out for a supply nobody names.  The binding is not:
+ * it lists both as required, so they are named, and named honestly as what
+ * they are rather than as rails this series pretends to drive.
+ */
+&usbdrd {
+	status = "okay";
+	vdd10-supply = <&reg_usb_dummy>;
+	vdd33-supply = <&reg_usb_dummy>;
+};
+
+/*
+ * The port is wired to the only connector this phone has, so it has to work
+ * both ways: as a device, which is how the machine is reached from a computer,
+ * and as a host, so that a keyboard can be plugged into the phone.
+ *
+ * There is no Type-C driver here to sense which way the cable goes, so the
+ * role is switched by hand through the role switch dwc3 registers, and the
+ * default is spelled out: a board that came up as a host would drop the
+ * connection to the computer and leave no way back in.
+ */
+&usbdrd_dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+};
+
+&usbdrd_phy {
 	status = "okay";
 };
 
 /* This USI instance is wired as the touchscreen I2C master on this board. */
 &usi3 {
 	samsung,mode = <USI_V2_I2C>;
+	status = "okay";
+};
+
+/*
+ * This one is wired as the I2C master the display PMIC answers on.  Picking
+ * the mode here is also what releases the block from reset, so the bus below
+ * cannot work without it.
+ */
+&usi_cmgp2 {
+	samsung,mode = <USI_V2_I2C>;
+	status = "okay";
+};
+
+/*
+ * This USI instance is wired as the I2C master the main PMIC's companion
+ * answers on.  Picking the mode here is also what releases the block from
+ * reset, so the bus below cannot work without it.
+ */
+&usi_cmgp3 {
+	samsung,mode = <USI_V2_I2C>;
+	status = "okay";
+};
+
+/* This USI instance is wired as the serial port the Bluetooth chip uses. */
+&usi_uart_bt {
+	samsung,mode = <USI_V2_UART>;
 	status = "okay";
 };

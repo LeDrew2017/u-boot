@@ -38,6 +38,34 @@
 		ranges;
 
 		/*
+		 * Zwezony ekran ze wspolnego drzewa nie moze tu zostac.
+		 *
+		 * Seria jadra opisuje ten bufor o 32 piksele wezszy z kazdej
+		 * strony i zaczyna go o tyle dalej, bo panel zakrzywia sie
+		 * wzdluz obu dlugich krawedzi, a konsola tekstowa Linuksa nie
+		 * umie odsunac swojego obszaru sama.  Wezel dostal przez to
+		 * inny adres w nazwie niz nasz, wiec przestal sie z nim scalac
+		 * i w zbudowanym drzewie stoja DWA wezly simple-framebuffer.
+		 *
+		 * Zmierzone skutki, gdyby zostawic oba: exynos_mark() bierze
+		 * PIERWSZY wezel z tym compatible, a pierwszy jest wlasnie
+		 * zwezony.  Jego rozmiar jest o 128 bajtow mniejszy niz
+		 * stride * height, wiec bramka "nie pisz poza bufor" zamyka sie
+		 * na kazdym stopniu i nie powstaje ani jeden pasek
+		 * diagnostyczny.  Narzedzie, ktore jako jedyne mowi, gdzie
+		 * stanal rozruch, przestaloby dzialac bez sladu w logu, bo loga
+		 * na tym etapie jeszcze nie ma.  Do tego menu jest liczone
+		 * w znakach czcionki 32x64, czyli 1440 / 32 = 45 kolumn; przy
+		 * 1376 pikselach wychodzi 43 i caly uklad ekranu wymaga
+		 * przeliczenia.
+		 *
+		 * Czy bootloader tez ma odsuwac sie od zakrzywionych krawedzi,
+		 * rozstrzygnie spojrzenie na panel.  Do tego czasu obowiazuje
+		 * geometria, ktora zostala na nim sprawdzona.
+		 */
+		/delete-node/ framebuffer@ca000080;
+
+		/*
 		 * The screen this phone comes up with, left running by whatever
 		 * ran before.  Its address is not guessed: the primary boot
 		 * loader of this very phone passes it to the kernel it starts,
