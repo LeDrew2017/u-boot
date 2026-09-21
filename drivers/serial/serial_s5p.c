@@ -107,6 +107,17 @@ static void __maybe_unused s5p_serial_baud(struct s5p_uart *uart, u8 reg_width,
 
 	val = uclk / baudrate;
 
+	/*
+	 * The register holds one less than the number of clocks in a bit, so
+	 * fewer than sixteen of them would be written as a borrow, that is, as
+	 * the largest divider there is.  The port would never drain again, and
+	 * because the uclass retries a full port for as long as it stays full,
+	 * the first character of the banner would never return.  Leave the
+	 * divider alone instead: whatever ran before us had the port working.
+	 */
+	if (val < 16)
+		return;
+
 	writel(val / 16 - 1, &uart->ubrdiv);
 
 	if (s5p_uart_divslot())
