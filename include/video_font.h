@@ -9,6 +9,9 @@
 
 #include <video_font_data.h>
 
+#if defined(CONFIG_VIDEO_FONT_32X64)
+#include <video_font_2x_32x64.h>
+#endif
 #if defined(CONFIG_VIDEO_FONT_4X6)
 #include <video_font_4x6.h>
 #endif
@@ -26,6 +29,9 @@
 #endif
 
 static struct video_fontdata __maybe_unused fonts[] = {
+#if defined(CONFIG_VIDEO_FONT_32X64)
+	FONT_ENTRY(32, 64, 32x64),
+#endif
 #if defined(CONFIG_VIDEO_FONT_8X16)
 	FONT_ENTRY(8, 16, 8x16),
 #endif

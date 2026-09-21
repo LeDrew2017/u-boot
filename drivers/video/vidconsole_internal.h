@@ -153,9 +153,44 @@ int console_simple_select_font(struct udevice *dev, const char *name, uint size)
  * @param codepoint	Unicode code point
  * @returns code page 437 character.
  */
+/**
+ * console_polish_slot() - find a Polish letter in a font that carries them
+ *
+ * Code page 437 has none of the letters Polish needs beyond o-acute, so each
+ * one of them would otherwise be drawn as a question mark. A font built for
+ * this can carry them where the box-drawing characters normally are, which
+ * costs nothing on a board whose frames are drawn with ASCII.
+ *
+ * @codepoint:	Unicode code point
+ * Return: position in the font, or 0 if this is not one of those letters
+ */
+static inline u8 console_polish_slot(int codepoint)
+{
+	static const u16 letters[] = {
+		0x0105, 0x0107, 0x0119, 0x0142,	/* a-ogonek c-acute e-ogonek l-stroke */
+		0x0144, 0x015b, 0x017a, 0x017c,	/* n-acute s-acute z-acute z-dot */
+		0x0104, 0x0106, 0x0118, 0x0141,	/* the same, capital */
+		0x0143, 0x015a, 0x0179, 0x017b,
+	};
+	int i;
+
+	for (i = 0; i < 16; i++) {
+		if (codepoint == letters[i])
+			return 0xb0 + i;
+	}
+
+	return 0;
+}
+
 static inline u8 console_utf_to_cp437(int codepoint)
 {
 	if (CONFIG_IS_ENABLED(CHARSET)) {
+		if (IS_ENABLED(CONFIG_VIDEO_FONT_POLISH)) {
+			u8 slot = console_polish_slot(codepoint);
+
+			if (slot)
+				return slot;
+		}
 		utf_to_cp(&codepoint, codepage_437);
 		return codepoint;
 	}
