@@ -15,6 +15,8 @@
 #include <test/ut.h>
 #include <rtc.h>
 #include <linux/byteorder/generic.h>
+#include <regmap.h>
+#include <syscon.h>
 
 static int dm_test_reboot_mode_gpio(struct unit_test_state *uts)
 {
@@ -65,4 +67,37 @@ static int dm_test_reboot_mode_rtc(struct unit_test_state *uts)
 	return 0;
 }
 DM_TEST(dm_test_reboot_mode_rtc,
+	UTF_PROBE_TEST | UTF_SCAN_FDT | UTF_FLAT_TREE);
+
+static int dm_test_reboot_mode_syscon(struct unit_test_state *uts)
+{
+	struct udevice *rm_dev;
+	struct regmap *map;
+	const char *mode;
+	u32 val;
+
+	/* Sandbox drops readl() and writel() until this is asked for. */
+	sandbox_set_enable_memio(true);
+
+	ut_assertok(uclass_get_device_by_name(UCLASS_REBOOT_MODE,
+					      "reboot-mode-syscon", &rm_dev));
+
+	/* The word lives in the controller this node sits inside. */
+	map = syscon_node_to_regmap(dev_ofnode(rm_dev->parent));
+	ut_assertok_ptr(map);
+	ut_assertok(regmap_write(map, 0x4, 0x21969147));
+
+	ut_assertok(dm_reboot_mode_update(rm_dev));
+
+	mode = env_get("bootstatus");
+	ut_assertnonnull(mode);
+	ut_asserteq_str("test", mode);
+
+	/* Read once and gone, or every later boot would go the same way. */
+	ut_assertok(regmap_read(map, 0x4, &val));
+	ut_asserteq(0, val);
+
+	return 0;
+}
+DM_TEST(dm_test_reboot_mode_syscon,
 	UTF_PROBE_TEST | UTF_SCAN_FDT | UTF_FLAT_TREE);

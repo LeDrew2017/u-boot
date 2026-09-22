@@ -1675,6 +1675,18 @@
 		};
 	};
 
+	syscon4: syscon@4 {
+		compatible = "syscon";
+		reg = <0x0001a0 0x10>;
+
+		reboot-mode-syscon {
+			compatible = "syscon-reboot-mode";
+			offset = <0x4>;
+			u-boot,env-variable = "bootstatus";
+			mode-test = <0x21969147>;
+		};
+	};
+
 	muxcontroller1: emul-mux-controller {
 		compatible = "mux-emul";
 		#mux-control-cells = <0>;

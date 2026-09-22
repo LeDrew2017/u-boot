@@ -32,6 +32,18 @@ config DM_REBOOT_MODE_RTC
 	  a device in a specific mode by using a register(s) that can be controlled
 	  outside U-Boot (e.g. Kernel).
 
+config DM_REBOOT_MODE_SYSCON
+	bool "Use a register of a system controller as reboot mode backend"
+	depends on DM_REBOOT_MODE
+	select REGMAP
+	select SYSCON
+	help
+	  Use a register of a system controller to control the reboot mode.
+	  This is where a system on chip with no other scratch space that
+	  survives a reset keeps the word its boot loader reads afterwards, so
+	  an operating system can say where the next boot should go. The
+	  binding is the one Linux calls syscon-reboot-mode.
+
 config REBOOT_MODE_NVMEM
 	bool "Use NVMEM reboot mode"
 	depends on DM_REBOOT_MODE && NVMEM

@@ -24,7 +24,9 @@ static int dm_test_syscon_base(struct unit_test_state *uts)
 	ut_assertok(uclass_get_device(UCLASS_SYSCON, 1, &dev));
 	ut_asserteq(SYSCON1, dev->driver_data);
 
-	ut_asserteq(-ENODEV, uclass_get_device(UCLASS_SYSCON, 2, &dev));
+	/* syscon@4 carries the reboot mode, so it is the third. */
+	ut_assertok(uclass_get_device(UCLASS_SYSCON, 2, &dev));
+	ut_asserteq(-ENODEV, uclass_get_device(UCLASS_SYSCON, 3, &dev));
 
 	return 0;
 }
