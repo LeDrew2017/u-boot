@@ -1,5 +1,16 @@
 if TARGET_EXYNOS_MOBILE
 
+# Everything this board hands to an operating system has to live below the
+# line board_get_usable_ram_top() stops at.  Without this the allocator
+# serves memory from the top of the highest bank, which on this phone is
+# tens of gigabytes up, and the kernel image lands there; the firmware then
+# cannot start a secondary core at an entry point that high and takes the
+# whole SoC down instead.  Measured: with the image at 0x9f520000 a core
+# brought online resets the phone, while a core started at 0xe1900000 comes
+# up and the phone carries on.
+config LMB_LIMIT_DMA_BELOW_RAM_TOP
+	default y
+
 config ENV_SOURCE_FILE
 	default "exynos-mobile"
 
