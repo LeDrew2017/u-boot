@@ -368,6 +368,21 @@ int bcb_get(enum bcb_field field, char *value_out, size_t value_size)
 	return CMD_RET_SUCCESS;
 }
 
+int bcb_clear(enum bcb_field field)
+{
+	int size;
+	char *field_value;
+
+	if (field > BCB_FIELD_STAGE)
+		return CMD_RET_FAILURE;
+	if (bcb_field_get(fields[field], &field_value, &size))
+		return CMD_RET_FAILURE;
+
+	memset(field_value, 0, size);
+
+	return CMD_RET_SUCCESS;
+}
+
 int bcb_store(void)
 {
 	return __bcb_store();

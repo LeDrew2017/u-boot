@@ -34,6 +34,12 @@ int bcb_set(enum bcb_field field, const char *value);
  */
 int bcb_get(enum bcb_field field, char *value_out, size_t value_size);
 
+/**
+ * bcb_clear() - clear one field.
+ * @field: field to fill with zeros
+ */
+int bcb_clear(enum bcb_field field);
+
 int bcb_store(void);
 void bcb_reset(void);
 
@@ -60,6 +66,11 @@ static inline int bcb_set(enum bcb_field field, const char *value)
 
 static inline int bcb_get(enum bcb_field field,
 			  char *value_out, size_t value_size)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int bcb_clear(enum bcb_field field)
 {
 	return -EOPNOTSUPP;
 }
