@@ -21,8 +21,10 @@
 #include <efi_loader.h>
 #include <env.h>
 #include <errno.h>
+#include <fdtdec.h>
 #include <init.h>
 #include <linux/err.h>
+#include <linux/libfdt.h>
 #include <linux/sizes.h>
 #include <lmb.h>
 #include <part.h>
@@ -35,8 +37,70 @@
 DECLARE_GLOBAL_DATA_PTR;
 
 
+/* How many times the ceiling may be lowered before the tree is wrong. */
+#define EXYNOS_RESERVED_PASSES	8
+
 #define lmb_alloc(size, addr) \
 	lmb_alloc_mem(LMB_MEM_ALLOC_ANY, SZ_2M, addr, size, LMB_NONE)
+
+/*
+ * The highest address this loader may end on, given how much room it needs.
+ *
+ * Stopping at 4 GiB is not enough by itself.  This phone reserves several
+ * windows just under that line, and the loader relocates itself, its heap and
+ * its stack downwards from wherever it is told to stop, so with the stop at
+ * the line it lands on top of them.  One of those windows is the one the
+ * kernel logs its last words into, which is the whole point of that window:
+ * a reset is supposed to leave it behind for the next boot to read.
+ *
+ * Measured, and this is how the hole was found: with the stop at 4 GiB a
+ * deliberate kernel panic left /sys/fs/pstore empty after the reboot, and the
+ * fastboot buffer, which is handed the highest free memory below the line,
+ * came back at 0xeee00000, so the loader had already taken everything above
+ * that, some 144 MiB reaching well into the reserved windows.
+ *
+ * So every window the tree reserves is walked, and the stop is pulled down
+ * below any of them that the loader would otherwise reach.  Pulling it down
+ * can uncover another one, hence the loop; it ends because each pass either
+ * lowers the stop or finishes.
+ */
+static phys_addr_t exynos_ram_top_below_reserved(phys_addr_t top,
+						 phys_size_t needed)
+{
+	const void *fdt = gd->fdt_blob;
+	int parent, node, pass;
+
+	if (!fdt)
+		return top;
+
+	parent = fdt_path_offset(fdt, "/reserved-memory");
+	if (parent < 0)
+		return top;
+
+	for (pass = 0; pass < EXYNOS_RESERVED_PASSES; pass++) {
+		phys_addr_t was = top;
+
+		fdt_for_each_subnode(node, fdt, parent) {
+			fdt_size_t size;
+			fdt_addr_t start;
+
+			start = fdtdec_get_addr_size_auto_parent(fdt, parent,
+								 node, "reg", 0,
+								 &size, false);
+			if (start == FDT_ADDR_T_NONE || !size)
+				continue;
+
+			/* Does what the loader would take reach this window? */
+			if (start < top && start + size > top - needed)
+				top = start;
+		}
+
+		if (top == was)
+			break;
+	}
+
+	return top;
+}
 
 struct efi_fw_image fw_images[] = {
 	{
@@ -315,7 +379,8 @@ static int exynos_fastboot_setup(void)
 	 * with 8 GiB sits above that line, and every transfer then has an
 	 * address the controller cannot reach.
 	 */
-	addr = SZ_4G;
+	addr = exynos_ram_top_below_reserved(SZ_4G,
+					     CONFIG_FASTBOOT_BUF_SIZE);
 	if (lmb_alloc_mem(LMB_MEM_ALLOC_MAX, SZ_2M, &addr,
 			  CONFIG_FASTBOOT_BUF_SIZE, LMB_NONE)) {
 		log_err("%s: failed to allocate fastboot buffer\n", __func__);
@@ -550,7 +615,18 @@ int board_early_init_f(void)
  */
 phys_addr_t board_get_usable_ram_top(phys_size_t total_size)
 {
-	return SZ_4G;
+	/*
+	 * What is passed in is the length of the monitor alone, under a
+	 * megabyte, and the monitor is not what ends up below the line:
+	 * the heap and the stack are reserved after this, downwards from
+	 * the same place, and on this board the heap by itself is 128 MiB.
+	 * Measured with the line at 4 GiB: the highest free memory under
+	 * it began at 0xeee00000, so the loader had taken some 146 MiB.
+	 * The margin covers what is reserved besides the heap: the page
+	 * tables, the frame buffer and the stack.
+	 */
+	return exynos_ram_top_below_reserved(SZ_4G, total_size +
+					     CONFIG_SYS_MALLOC_LEN + SZ_32M);
 }
 
 int dram_init(void)
