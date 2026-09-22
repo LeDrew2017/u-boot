@@ -25,6 +25,7 @@
 #include <linux/sizes.h>
 #include <lmb.h>
 #include <part.h>
+#include <reboot-mode/reboot-mode.h>
 #include <scsi.h>
 #include <stdbool.h>
 #include <video_console.h>
@@ -592,6 +593,55 @@ int board_early_init_r(void)
 	return 0;
 }
 
+/*
+ * Where the last reset asked to go.
+ *
+ * The power management unit of this phone holds a word that outlives a reset,
+ * and an operating system writes into it before asking for one: that is what
+ * "reboot bootloader" does under Linux.  Reading it here is what puts this
+ * loader within reach of a phone nobody is standing next to, because entering
+ * fastboot otherwise takes a finger on the volume key.
+ *
+ * Matching the word against the values the tree names, and clearing the
+ * register afterwards, are the uclass's work.  The clearing is not a detail:
+ * a word left in place would send every later boot to the same place.
+ *
+ * Setting bootcmd rather than running fastboot from here is deliberate.  This
+ * runs before the main loop, so the command would take it over with the
+ * console and the environment only half in service, and nothing would say
+ * why.  A bootcmd is also visible: printenv answers where the boot is going.
+ */
+static void exynos_reboot_mode(void)
+{
+	struct udevice *dev;
+	const char *mode;
+	int ret;
+
+	ret = uclass_first_device_err(UCLASS_REBOOT_MODE, &dev);
+	if (ret) {
+		log_debug("%s: nothing holds a reboot mode (%d)\n",
+			  __func__, ret);
+		return;
+	}
+
+	ret = dm_reboot_mode_update(dev);
+	if (ret) {
+		log_warning("%s: could not read the reboot mode (%d)\n",
+			    __func__, ret);
+		return;
+	}
+
+	/* Nothing is set when the word matched none of the known values. */
+	mode = env_get("reboot-mode");
+	if (!mode)
+		return;
+
+	log_info("The last reset asked for: %s\n", mode);
+
+	if (!strcmp(mode, "bootloader"))
+		env_set("bootcmd", "run fastbootcmd; bootmenu");
+}
+
 int board_late_init(void)
 {
 	exynos_mark(EXYNOS_MARK_CONSOLE);
@@ -615,6 +665,13 @@ int board_late_init(void)
 	 * between a message and silence.
 	 */
 	env_set("stdout", "vidconsole,serial");
+
+	/*
+	 * After the line above, so that whatever it has to say about the last
+	 * reset is drawn on the panel rather than sent to a port with nothing
+	 * on the other end.
+	 */
+	exynos_reboot_mode();
 
 	return 0;
 }
