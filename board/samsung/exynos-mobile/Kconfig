@@ -11,6 +11,16 @@ if TARGET_EXYNOS_MOBILE
 config LMB_LIMIT_DMA_BELOW_RAM_TOP
 	default y
 
+config EXYNOS_MOBILE_BOOT_MARKS
+	bool "Paint a band of colour at each stage of the start up"
+	help
+	  Paints a band of colour across the bottom of the screen at four
+	  points of the start up, so that a phone which stops before its
+	  console exists still says on its panel how far it came.
+
+	  Say yes while bringing a phone up.  A phone that boots should
+	  leave the picture its first stage drew where it is.
+
 config ENV_SOURCE_FILE
 	default "exynos-mobile"
 

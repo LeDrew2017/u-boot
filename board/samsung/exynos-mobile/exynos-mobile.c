@@ -570,6 +570,12 @@ static void exynos_decon_trigger(void)
  *
  * The bands go at the bottom because the console starts writing at the top,
  * so the two can be read together rather than over each other.
+ *
+ * All of this is for bringing a phone up and none of it for a phone that
+ * boots: a picture its owner is meant to look at is no place for four bands
+ * of debugging.  So it is left out of the build unless the port is being
+ * worked on, and board/samsung/exynos-mobile/debug-exynos9820.config is what
+ * puts it back.
  */
 #define EXYNOS_MARK_ROWS			64
 
@@ -593,6 +599,9 @@ static void exynos_mark(enum exynos_mark_stage stage)
 	struct exynos_fb fb;
 	u32 rows = EXYNOS_MARK_ROWS;
 	u32 *pixel, i, words;
+
+	if (!IS_ENABLED(CONFIG_EXYNOS_MOBILE_BOOT_MARKS))
+		return;
 
 	if (stage >= EXYNOS_MARK_COUNT)
 		return;
