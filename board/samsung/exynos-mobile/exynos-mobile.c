@@ -1025,31 +1025,6 @@ int board_late_init(void)
 {
 	exynos_mark(EXYNOS_MARK_CONSOLE);
 
-	/*
-	 * Put the panel first in the list of output devices.
-	 *
-	 * The EFI layer learns how wide and how tall the console is by asking
-	 * the video console for it, and it only asks when the name of the
-	 * output device begins with that console (lib/efi_loader/efi_console.c,
-	 * query_vidconsole).  With the console multiplexer the list begins with
-	 * the serial port instead, so the question is never asked; what follows
-	 * is a question put to a terminal on a port with nothing attached to
-	 * it, no answer, and a console left at the assumed eighty by
-	 * twenty five.
-	 *
-	 * A loader drawing eighty columns on a panel that holds forty five
-	 * then writes the right hand third of every line, its error messages
-	 * among them, past the edge of the screen, where it cannot be read.
-	 * On a board whose only output is the panel that is the difference
-	 * between a message and silence.
-	 */
-	env_set("stdout", "vidconsole,serial");
-
-	/*
-	 * After the line above, so that whatever it has to say about the last
-	 * reset is drawn on the panel rather than sent to a port with nothing
-	 * on the other end.
-	 */
 	exynos_reboot_mode();
 	exynos_boot_control_block();
 
