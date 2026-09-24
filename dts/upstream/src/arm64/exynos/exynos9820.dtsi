@@ -953,6 +953,25 @@
 			};
 		};
 
+		/*
+		 * A Mali-G76 MP12: GPU_ID reads 0x72110000 and SHADER_PRESENT
+		 * 0x00770077 on this phone.  The firmware on the APM owns its clock
+		 * and voltage, and with no operating points the GPU stays at the
+		 * level the firmware starts it at.  The power domain is left out:
+		 * the bootloader leaves it on, and the vendor saves and restores
+		 * the TrustZone setup of the block with an SMC around every power
+		 * cycle, which the power domain driver does not do.
+		 */
+		gpu: gpu@18500000 {
+			compatible = "samsung,exynos9820-mali", "arm,mali-bifrost";
+			reg = <0x18500000 0x5000>;
+			interrupts = <GIC_SPI 288 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 287 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 289 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "job", "mmu", "gpu";
+			clocks = <&acpm_ipc EXYNOS9820_CLK_ACPM_DVFS_G3D>;
+		};
+
 		pinctrl_aud: pinctrl@18c60000 {
 			compatible = "samsung,exynos9820-pinctrl";
 			reg = <0x18c60000 0x1000>;
