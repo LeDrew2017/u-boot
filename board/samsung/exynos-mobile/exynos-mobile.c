@@ -22,6 +22,7 @@
 #include <efi_loader.h>
 #include <env.h>
 #include <errno.h>
+#include <fastboot.h>
 #include <fdtdec.h>
 #include <init.h>
 #include <linux/err.h>
@@ -1516,4 +1517,77 @@ int misc_init_r(void)
 	exynos_menu_build(false);
 
 	return exynos_fastboot_setup();
+}
+
+/* --- diagnostyka modemu: kanal zwrotny fastboot oem peek --- */
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Diagnostyka modemu: odczyt rejestrow z U-Boota i podanie wartosci do PC
+ * kanalem zwrotnym fastboota.  Powod: z Linuksa dostep do tych blokow konczy
+ * sie "synchronous external abort" (trzy niezalezne bloki, patrz
+ * docs/R15-modem.md), a U-Boot chodzi w innym kontekscie - bez zarzadzania
+ * energia i bez ioremap.  To jedyny tani sposob, zeby rozstrzygnac, czy blok
+ * odpowiada w ogole, czy dopiero po przygotowaniu przez firmware.
+ *
+ * Polecenie:  fastboot oem peek
+ * Odpowiedz:  linie INFO (nazwa, potem wartosc) zakonczone OKAY.
+ *
+ * Tylko ODCZYT.  Zaden zapis nie jest tu wykonywany.
+ */
+
+#define MODEM_AP2CP_CFG		0x15020000
+#define MODEM_MCU_IPC		0x15920000
+#define MODEM_PMU_CP		0x15860000
+
+struct modem_peek {
+	u32 adres;
+	u32 offset;
+	const char *nazwa;
+};
+
+static const struct modem_peek modem_peek_lista[] = {
+	/* punkt odniesienia: bramka APM, ktora w Linuksie czytala sie bez bledu */
+	{ MODEM_PMU_CP,   0x2018, "CMU_APM gate PMU_ALIVE" },
+	/* wyzwalacz rozruchu modemu na tej plycie */
+	{ MODEM_AP2CP_CFG, 0x0000, "ap2cp_cfg" },
+	/* skrzynka MCU_IPC */
+	{ MODEM_MCU_IPC,  0x0000, "MCU_IPC MCUCTLR" },
+	{ MODEM_MCU_IPC,  0x0014, "MCU_IPC INTSR0" },
+	/* rejestry domeny modemu w PMU */
+	{ MODEM_PMU_CP,   0x3000, "PMU CP_CONFIGURATION" },
+	{ MODEM_PMU_CP,   0x3004, "PMU CP_STATUS" },
+	{ MODEM_PMU_CP,   0x3014, "PMU CP_CTRL_S" },
+	{ MODEM_PMU_CP,   0x3024, "PMU CP_IN" },
+};
+
+void fastboot_oem_board(char *cmd_parameter, void *data, u32 size, char *response)
+{
+	char linia[64];
+	int i;
+
+	if (!cmd_parameter || strcmp(cmd_parameter, "peek")) {
+		fastboot_fail("uzycie: fastboot oem peek", response);
+		return;
+	}
+
+	fastboot_response(FASTBOOT_MULTIRESPONSE_START, response, NULL);
+
+	for (i = 0; i < ARRAY_SIZE(modem_peek_lista); i++) {
+		const struct modem_peek *p = &modem_peek_lista[i];
+		void __iomem *mapa;
+
+		snprintf(linia, sizeof(linia), "%s @%x+%x", p->nazwa,
+			 p->adres, p->offset);
+		fastboot_response("INFO", response, "%s", linia);
+
+		mapa = map_physmem(p->adres, 0x1000, MAP_NOCACHE);
+		if (!mapa)
+			snprintf(linia, sizeof(linia), "  brak mapowania");
+		else
+			snprintf(linia, sizeof(linia), "  = 0x%08x",
+				 readl(mapa + p->offset));
+		fastboot_response("INFO", response, "%s", linia);
+	}
+
+	fastboot_okay("koniec odczytu", response);
 }
