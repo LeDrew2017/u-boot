@@ -82,6 +82,12 @@ out = run(["run mb_auto"], disk=bcb)
 check("boot-once request starts ROM 2", out, ["KERNEL-RUNNING ROM2-FROM-CARD"])
 out = run(["run mb_auto"], disk=bcb)
 check("and is gone on the next boot", out, ["KERNEL-RUNNING ROM1-FROM-CARD"], ["ROM2"])
+# the card switch: with the card off the phone starts the fallback and the menu offers to turn it on
+out = run(["setenv mb_use_card 0", "run mb_auto"])
+check("card off: fallback in boot", out, ["KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"], ["hash ok", "boot.txt"])
+out = run(["setenv mb_use_card 0", "run mb_menu", "printenv bootmenu_0", "echo STEP-DONE"], stop="STEP-DONE")
+check("card off: menu offers the card", out, ["bootmenu_0=Use the card now"])
+
 # the packing tool: a raw-kernel image through make_fallback is accepted by the script as the fallback in boot
 import importlib.util
 sp = importlib.util.spec_from_file_location("mbpack", os.path.join(here, "..", "..", "board", "samsung", "exynos-mobile", "multiboot", "mb-pack.py"))
