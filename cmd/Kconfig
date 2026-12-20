@@ -578,6 +578,15 @@ config CMD_FDT
 	help
 	  Do FDT related setup before booting into the Operating System.
 
+config CMD_MBDT
+	bool "mbdt - hand memory map and /chosen of the first loader's tree over"
+	depends on OF_LIBFDT
+	help
+	  Copies the memory nodes, the missing reserved-memory children and
+	  the /chosen properties of the device tree the first boot loader
+	  passed in to another tree, so a second operating system started
+	  from this loader is told the same facts about the machine.
+
 config CMD_EXTENSION
 	bool "Extension board management command"
 	select CMD_FDT
