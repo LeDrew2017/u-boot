@@ -3,12 +3,16 @@
 
 usage: mkfixture.py <outdir> <base.dtb> <overlay.dtbo> <first-loader-tree.dtb>
 Makes, in <outdir>:
-  card.img        GPT disk: p1 FAT32 "card" with /u-boot/..., p2 "misc" (1 MiB)
-  fallback.bin    the blob a first loader would hand over as ramdisk: an Android
-                  boot image of "ROM 1" followed by the hex sha256 of it and a NUL
-  fallback-bad.bin  the same with one byte flipped
+  card.img        GPT disk: p1 FAT32 "card" with /u-boot/..., p2 "misc" (1 MiB),
+                  p3 "boot" holding an image made by mb-pack.py (fallback "ROM 1"
+                  behind it)
+  nocard.img      the same disk with the card's file system wiped
+  fallback.bin    what a first loader hands over as the ramdisk of that image:
+                  the descriptor of the fallback
+  fallback-bad.bin  the descriptor with a wrong hash
   tree.dtb        the first loader's tree with /chosen/linux,initrd-* pointing
-                  at the fallback blob loaded at FALLBACK_ADDR
+                  at the descriptor loaded at FALLBACK_ADDR, the end rounded up
+                  to a page as the phone's first loader does
 The "kernels" are tiny arm64 Images that print a marker on the QEMU UART.
 """
 import gzip, hashlib, os, shutil, struct, subprocess, sys
@@ -84,17 +88,23 @@ files["bad/boot.img"] = files["bad/boot.img"][:-1] + bytes([files["bad/boot.img"
 add("entries/nohash.conf", b"e_title=No hash\ne_image=rom1/boot.img\n")
 add("boot.txt", b"mb_entries=rom1 rom2 bad nohash long\nmb_default=rom1\n")
 
-# the fallback blob
-fb = bootimg(gzip.compress(kernel("ROM1-FALLBACK-IN-BOOT")), rd, " androidboot.super_partition=system")
-blob = fb + hashlib.sha256(fb).hexdigest().encode() + b"\0"
-open(os.path.join(out, "fallback.bin"), "wb").write(blob)
-bad = bytearray(blob); bad[5000] ^= 1
+# the boot partition: this loader (any bytes will do) and the fallback, packed by mb-pack.py
+import importlib.util
+here = os.path.dirname(os.path.abspath(__file__))
+sp = importlib.util.spec_from_file_location("mbpack", os.path.join(here, "..", "..", "board", "samsung", "exynos-mobile", "multiboot", "mb-pack.py"))
+mbpack = importlib.util.module_from_spec(sp); sp.loader.exec_module(mbpack)
+rom1 = bootimg(kernel("ROM1-FALLBACK-IN-BOOT"), rd, " androidboot.super_partition=system")
+bootpart, _, _, _ = mbpack.pack(os.urandom(300000), rom1, 60 << 20)
+desc = mbpack.parse(bootpart)["ramdisk"]
+blob = desc
+open(os.path.join(out, "fallback.bin"), "wb").write(desc)
+bad = bytearray(desc); bad[20] ^= 1
 open(os.path.join(out, "fallback-bad.bin"), "wb").write(bytes(bad))
 
 # first loader's tree with the initrd range of the fallback blob
 t2 = os.path.join(out, "tree.dtb")
 shutil.copy(tree, t2)
-end = FALLBACK_ADDR + len(blob)
+end = FALLBACK_ADDR + -(-len(blob) // 2048) * 2048
 subprocess.run(["fdtput", "-t", "x", t2, "/chosen", "linux,initrd-start", "%x" % FALLBACK_ADDR], check=True)
 subprocess.run(["fdtput", "-t", "x", t2, "/chosen", "linux,initrd-end", "%x" % end], check=True)
 
@@ -104,16 +114,24 @@ shutil.rmtree(os.path.join(out, "cardroot"), ignore_errors=True)
 for p, d in files.items():
     fp = os.path.join(root, p); os.makedirs(os.path.dirname(fp), exist_ok=True); open(fp, "wb").write(d)
 MIB = 1 << 20
-total = 420 * MIB
+total = 490 * MIB
 disk = os.path.join(out, "card.img")
 open(disk, "wb").truncate(total)
 subprocess.run(["sfdisk", "-q", disk], input=("label: gpt\nstart=2048, size=%d, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=card\n"
-               "size=2048, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=misc\n" % ((400 * MIB) // 512)).encode(), check=True)
+               "size=2048, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=misc\n"
+               "size=%d, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=boot\n" % ((400 * MIB) // 512, (64 * MIB) // 512)).encode(), check=True)
 part = os.path.join(out, "p1.img"); open(part, "wb").truncate(400 * MIB)
 subprocess.run(["mkfs.vfat", "-F", "32", "-n", "CARD", part], check=True, stdout=subprocess.DEVNULL)
 subprocess.run(["mcopy", "-s", "-i", part, root, "::/"], check=True)
 with open(disk, "r+b") as f, open(part, "rb") as p:
     f.seek(2048 * 512); shutil.copyfileobj(p, f)
 os.unlink(part)
+starts = [int(m) for m in __import__("re").findall(r"start=\s*(\d+)", subprocess.run(["sfdisk", "-d", disk], capture_output=True, text=True).stdout)]
+with open(disk, "r+b") as f:
+    f.seek(starts[2] * 512); f.write(bootpart)
+nocard = os.path.join(out, "nocard.img")
+subprocess.run(["cp", "--sparse=always", disk, nocard], check=True)
+with open(nocard, "r+b") as f:
+    f.seek(starts[0] * 512); f.write(b"\0" * MIB)
 # misc: BCB, command at offset 0 (32 bytes)
 print("fallback %d bytes at %#x, card %s" % (len(blob), FALLBACK_ADDR, disk))

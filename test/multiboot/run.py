@@ -18,6 +18,7 @@ subprocess.run([sys.executable, here + "/mkfixture.py", work + "/fx", base, ov, 
                stdout=subprocess.DEVNULL)
 fx = work + "/fx"
 card = fx + "/card.img"
+nocard = fx + "/nocard.img"
 
 def run(cmds, disk=card, fb="fallback.bin", stop="KERNEL-RUNNING", dump=None, timeout=100):
     spec = {"uboot": uboot, "load": [[fx + "/tree.dtb", "0x60500000"], [fx + "/" + fb, "0x62000000"]],
@@ -59,11 +60,11 @@ out = run(["setenv mb_name bad", "run mb_init", "run mb_card", "run mb_boot", "e
 check("wrong hash is refused", out, ["HASH MISMATCH"], ["KERNEL-RUNNING"])
 out = run(["setenv mb_name nohash", "run mb_init", "run mb_card", "run mb_boot", "echo STEP-DONE"], stop="STEP-DONE")
 check("entry without hash is refused", out, ["no e_sha256"], ["KERNEL-RUNNING"])
-out = run(["run mb_auto"], disk=None)
+out = run(["run mb_auto"], disk=nocard)
 check("no card: fallback in boot", out, ["no /u-boot/boot.txt", "KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"])
 out = run(['setenv mb_cfg "setenv mb_entries bad; setenv mb_default bad"', "run mb_auto"])
 check("failing default: fallback in boot", out, ["HASH MISMATCH", "KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"])
-out = run(["setenv mb_default nonexistent", "run mb_auto", "echo STEP-DONE"], disk=None, fb="fallback-bad.bin", stop="STEP-DONE")
+out = run(["setenv mb_default nonexistent", "run mb_auto", "echo STEP-DONE"], disk=nocard, fb="fallback-bad.bin", stop="STEP-DONE")
 check("damaged fallback is refused", out, ["fallback image is damaged"], ["KERNEL-RUNNING"])
 out = run(["run mb_menu", "printenv bootmenu_0 bootmenu_5 bootmenu_6", "echo STEP-DONE"], stop="STEP-DONE")
 check("menu from the card", out, ["bootmenu_0=ROM 1 Infinity=", "bootmenu_5=ROM 1 from the boot partition", "bootmenu_6=Continue Boot"])
@@ -88,15 +89,11 @@ check("card off: fallback in boot", out, ["KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"
 out = run(["setenv mb_use_card 0", "run mb_menu", "printenv bootmenu_0", "echo STEP-DONE"], stop="STEP-DONE")
 check("card off: menu offers the card", out, ["bootmenu_0=Use the card now"])
 
-# the packing tool: a raw-kernel image through make_fallback is accepted by the script as the fallback in boot
-import importlib.util
-sp = importlib.util.spec_from_file_location("mbpack", os.path.join(here, "..", "..", "board", "samsung", "exynos-mobile", "multiboot", "mb-pack.py"))
-mbpack = importlib.util.module_from_spec(sp); sp.loader.exec_module(mbpack)
-rom1 = open(fx + "/cardroot/u-boot/rom2/boot.img", "rb").read()
-blob, _ = mbpack.make_fallback(rom1)
-open(fx + "/fallback-packed.bin", "wb").write(blob)
-subprocess.run(["fdtput", "-t", "x", fx + "/tree.dtb", "/chosen", "linux,initrd-end", "%x" % (0x62000000 + len(blob))], check=True)
-out = run(["run mb_auto"], disk=None, fb="fallback-packed.bin")
-check("packed fallback (mb-pack.py)", out, ["KERNEL-RUNNING ROM2-FROM-CARD"])
+# the fallback is read from the boot partition: the descriptor is all the first loader hands over
+check("fallback read from the boot partition", run(["run mb_auto"], disk=nocard),
+      [r"mbread: 0x[0-9a-f]+ bytes from virtio 0#boot at 0x100000", "KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"])
+out = run(["run mb_auto", "echo STEP-DONE"], disk=nocard, fb="fallback-bad.bin", stop="STEP-DONE")
+out2 = run(["run mb_auto", "echo STEP-DONE"], disk=nocard, fb="tree.dtb", stop="STEP-DONE")
+check("no descriptor: nothing started", out2, ["no fallback descriptor"], ["KERNEL-RUNNING"])
 print("\n%d case(s) failed" % failed)
 sys.exit(failed)
