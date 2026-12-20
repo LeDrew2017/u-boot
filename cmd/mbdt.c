@@ -37,6 +37,7 @@
 #include <mapmem.h>
 #include <part.h>
 #include <vsprintf.h>
+#include <cyclic.h>
 #include <asm/global_data.h>
 
 DECLARE_GLOBAL_DATA_PTR;
@@ -578,3 +579,62 @@ U_BOOT_CMD(mbread, 6, 0, do_mbread,
 	   "<interface> <dev>#<partname> <hex offset> <hex size> <addr>\n"
 	   "    - the offset must be a multiple of the block size; the read is\n"
 	   "      rounded up to whole blocks");
+
+/*
+ * mbtext: print the text in a range of memory, such as a log the first
+ * loader leaves behind.  Bytes that are not printable ASCII, tab or newline
+ * are left out.  With a needle, only the part ending at its last occurrence
+ * (before bytes before it, 512 after) is printed.
+ */
+static int do_mbtext(struct cmd_tbl *cmdtp, int flag, int argc,
+		     char *const argv[])
+{
+	ulong addr, len, before = SZ_16K, i, start, end;
+	const char *needle = NULL, *buf;
+	long last = -1;
+	size_t nl = 0;
+
+	if (argc < 3 || argc > 5)
+		return CMD_RET_USAGE;
+	addr = hextoul(argv[1], NULL);
+	len = hextoul(argv[2], NULL);
+	if (argc > 3) {
+		needle = argv[3];
+		nl = strlen(needle);
+	}
+	if (argc > 4)
+		before = hextoul(argv[4], NULL);
+
+	buf = map_sysmem(addr, len);
+	start = 0;
+	end = len;
+	if (needle && nl && nl <= len) {
+		for (i = 0; i + nl <= len; i++)
+			if (buf[i] == needle[0] && !memcmp(buf + i, needle, nl))
+				last = i;
+		if (last < 0) {
+			printf("mbtext: \"%s\" not found\n", needle);
+			unmap_sysmem(buf);
+			return CMD_RET_FAILURE;
+		}
+		start = (ulong)last > before ? last - before : 0;
+		end = min(len, (ulong)last + 512);
+		printf("mbtext: last \"%s\" at %#lx\n", needle, addr + last);
+	}
+	for (i = start; i < end; i++) {
+		char c = buf[i];
+
+		if (c == '\n' || c == '\t' || (c >= 0x20 && c < 0x7f))
+			putc(c);
+		if (!(i & 0xfff))
+			schedule();
+	}
+	putc('\n');
+	unmap_sysmem(buf);
+	return CMD_RET_SUCCESS;
+}
+
+U_BOOT_CMD(mbtext, 5, 0, do_mbtext,
+	   "print the text in a range of memory",
+	   "<addr> <hex len> [<needle> [<hex bytes before>]]\n"
+	   "    - with a needle, only the part around its last occurrence");
