@@ -26,6 +26,9 @@
  */
 
 #include <dm.h>
+#include <exynos_decon_fb.h>
+#include <dm/uclass-internal.h>
+#include <linux/delay.h>
 #include <log.h>
 #include <video.h>
 #include <asm/io.h>
@@ -38,6 +41,9 @@
 
 #define EXYNOS_DECON_HW_SW_TRIG_CONTROL		0x70
 #define EXYNOS_DECON_SW_TRIG_ON			0x1281
+#define EXYNOS_DECON_GLOBAL_CONTROL		0x00
+#define EXYNOS_DECON_IDLE_STATUS		BIT(5)
+#define EXYNOS_DECON_HW_TRIG_MASK		BIT(4)
 
 /*
  * The panel cannot take frames faster than it draws them, and the video uclass
@@ -51,13 +57,15 @@
 struct exynos_decon_fb_priv {
 	void __iomem *decon;
 	ulong last_trigger;
+	u32 found_trig;		/* the trigger control as the boot loader before left it */
+	bool handed_over;
 };
 
 static int exynos_decon_fb_sync(struct udevice *dev)
 {
 	struct exynos_decon_fb_priv *priv = dev_get_priv(dev);
 
-	if (!priv->decon)
+	if (!priv->decon || priv->handed_over)
 		return 0;
 
 	if (priv->last_trigger &&
@@ -149,8 +157,50 @@ static int exynos_decon_fb_probe(struct udevice *dev)
 	}
 
 	priv->decon = (void __iomem *)(uintptr_t)decon;
+	priv->found_trig = readl(priv->decon + EXYNOS_DECON_HW_SW_TRIG_CONTROL);
 
 	return 0;
+}
+
+/*
+ * Hand the controller on with its tearing-effect trigger masked and the last
+ * frame sent, as the mainline handover driver for this SoC does before every
+ * command it gives the panel (decon_trig_idle). A command mode panel cannot
+ * answer a read while the controller pushes a frame down the same link, and
+ * the vendor kernel reads the panel id before its own DECON driver masks the
+ * trigger: with frames still going, that read fails and the wrong panel
+ * profile is loaded. The panel keeps showing the last frame meanwhile.
+ *
+ * Returns the microseconds until the controller was idle, -ETIMEDOUT if it
+ * was not idle within 50 ms, or -ENODEV if there is no controller.
+ */
+int exynos_decon_fb_hand_over(void)
+{
+	struct exynos_decon_fb_priv *priv;
+	struct udevice *dev;
+	int us;
+
+	if (uclass_find_first_device(UCLASS_VIDEO, &dev) || !dev ||
+	    !device_active(dev) ||
+	    dev->driver != DM_DRIVER_GET(exynos_decon_fb))
+		return -ENODEV;
+
+	priv = dev_get_priv(dev);
+	if (!priv->decon)
+		return -ENODEV;
+
+	priv->handed_over = true;
+	writel(priv->found_trig | EXYNOS_DECON_HW_TRIG_MASK,
+	       priv->decon + EXYNOS_DECON_HW_SW_TRIG_CONTROL);
+
+	for (us = 0; us < 50000; us++) {
+		if (readl(priv->decon + EXYNOS_DECON_GLOBAL_CONTROL) &
+		    EXYNOS_DECON_IDLE_STATUS)
+			return us;
+		udelay(1);
+	}
+
+	return -ETIMEDOUT;
 }
 
 static const struct video_ops exynos_decon_fb_ops = {

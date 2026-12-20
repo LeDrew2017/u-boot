@@ -20,6 +20,7 @@
 #include <dm/ofnode.h>
 #include <efi.h>
 #include <efi_loader.h>
+#include <exynos_decon_fb.h>
 #include <exynos_usbdrd_phy.h>
 #include <env.h>
 #include <errno.h>
@@ -1594,10 +1595,13 @@ void fastboot_oem_board(char *cmd_parameter, void *data, u32 size, char *respons
 }
 
 /*
- * Last thing before an OS starts: hand the USB PHY over in the state a kernel
- * that S-Boot would have started expects it in.
+ * Last thing before an OS starts: hand the display and the USB PHY over in the
+ * state a kernel that S-Boot would have started expects them in.
  */
 void board_quiesce_devices(void)
 {
+	if (exynos_decon_fb_hand_over() == -ETIMEDOUT)
+		log_warning("display controller still busy at hand over\n");
+
 	exynos_usbdrd_phy_give_back();
 }
