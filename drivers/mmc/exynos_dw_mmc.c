@@ -414,6 +414,21 @@ static int exynos_dwmmc_probe(struct udevice *dev)
 	err = clk_get_by_index(dev, 1, &priv->clk); /* ciu */
 	if (err)
 		return err;
+
+	/*
+	 * Nothing here switches the clocks on: the rate is set, which does not
+	 * open a gate.  A loader that finds them closed would otherwise read
+	 * from a block it cannot reach.  The bus clock ("biu") is optional.
+	 */
+	err = clk_enable(&priv->clk);
+	if (err && err != -ENOSYS && err != -ENOTSUPP)
+		return err;
+	{
+		struct clk biu;
+
+		if (!clk_get_by_name(dev, "biu", &biu))
+			clk_enable(&biu);
+	}
 #endif
 
 #ifdef CONFIG_CPU_V7A
