@@ -64,7 +64,7 @@ out = run(["run mb_auto"], disk=nocard)
 check("no card: fallback in boot", out, ["no /u-boot/boot.txt", "KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"])
 out = run(['setenv mb_cfg "setenv mb_entries bad; setenv mb_default bad"', "run mb_auto"])
 check("failing default: fallback in boot", out, ["HASH MISMATCH", "KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"])
-out = run(["setenv mb_default nonexistent", "run mb_auto", "echo STEP-DONE"], disk=nocard, fb="fallback-bad.bin", stop="STEP-DONE")
+out = run(["setenv mb_default nonexistent", "run mb_auto", "echo STEP-DONE"], disk=fx + "/nocard-badfb.img", stop="STEP-DONE")
 check("damaged fallback is refused", out, ["fallback image is damaged"], ["KERNEL-RUNNING"])
 out = run(["run mb_menu", "printenv bootmenu_0 bootmenu_5 bootmenu_6", "echo STEP-DONE"], stop="STEP-DONE")
 check("menu from the card", out, ["bootmenu_0=ROM 1 Infinity=", "bootmenu_5=ROM 1 from the boot partition", "bootmenu_6=Continue Boot"])
@@ -89,11 +89,10 @@ check("card off: fallback in boot", out, ["KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"
 out = run(["setenv mb_use_card 0", "run mb_menu", "printenv bootmenu_0", "echo STEP-DONE"], stop="STEP-DONE")
 check("card off: menu offers the card", out, ["bootmenu_0=Use the card now"])
 
-# the fallback is read from the boot partition: the descriptor is all the first loader hands over
-check("fallback read from the boot partition", run(["run mb_auto"], disk=nocard),
+# the fallback is read from the boot partition, descriptor included: the ramdisk handed over is not used
+check("fallback read from the boot partition", run(["run mb_auto"], disk=nocard, fb="tree.dtb"),
       [r"mbread: 0x[0-9a-f]+ bytes from virtio 0#boot at 0x100000", "KERNEL-RUNNING ROM1-FALLBACK-IN-BOOT"])
-out = run(["run mb_auto", "echo STEP-DONE"], disk=nocard, fb="fallback-bad.bin", stop="STEP-DONE")
-out2 = run(["run mb_auto", "echo STEP-DONE"], disk=nocard, fb="tree.dtb", stop="STEP-DONE")
-check("no descriptor: nothing started", out2, ["no fallback descriptor"], ["KERNEL-RUNNING"])
+out = run(["run mb_auto", "echo STEP-DONE"], disk=fx + "/nocard-noimg.img", stop="STEP-DONE")
+check("no boot image: nothing started", out, ["no boot image in virtio 0#boot"], ["KERNEL-RUNNING"])
 print("\n%d case(s) failed" % failed)
 sys.exit(failed)

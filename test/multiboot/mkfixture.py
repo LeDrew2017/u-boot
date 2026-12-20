@@ -133,5 +133,15 @@ nocard = os.path.join(out, "nocard.img")
 subprocess.run(["cp", "--sparse=always", disk, nocard], check=True)
 with open(nocard, "r+b") as f:
     f.seek(starts[0] * 512); f.write(b"\0" * MIB)
+# the same without a card and with the fallback damaged (one byte of it flipped), and with no boot image at all
+fo = __import__("struct").unpack("<I", desc[8:12])[0]
+bad = os.path.join(out, "nocard-badfb.img")
+subprocess.run(["cp", "--sparse=always", nocard, bad], check=True)
+with open(bad, "r+b") as f:
+    f.seek(starts[2] * 512 + fo + 5000); b = f.read(1); f.seek(-1, 1); f.write(bytes([b[0] ^ 1]))
+noimg = os.path.join(out, "nocard-noimg.img")
+subprocess.run(["cp", "--sparse=always", nocard, noimg], check=True)
+with open(noimg, "r+b") as f:
+    f.seek(starts[2] * 512); f.write(b"\0" * 4096)
 # misc: BCB, command at offset 0 (32 bytes)
 print("fallback %d bytes at %#x, card %s" % (len(blob), FALLBACK_ADDR, disk))
