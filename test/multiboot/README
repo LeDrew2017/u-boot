@@ -1,0 +1,21 @@
+Tests for the multi-OS boot script (include/env/samsung/multiboot.env) and the
+mbdt / mbarena commands (cmd/mbdt.c).  They run U-Boot on QEMU's arm64 "virt"
+machine with a virtio disk where the phone has its card.  Nothing here touches
+a phone.
+
+Build the QEMU U-Boot:
+
+    make qemu_arm64_defconfig, then add to .config
+        CONFIG_ENV_SOURCE_FILE="mbtest"   CONFIG_CMD_MBDT=y   CONFIG_CMD_HASH=y
+        CONFIG_SHA256=y   CONFIG_REGEX=y   CONFIG_OF_LIBFDT_OVERLAY=y
+        CONFIG_FS_EXFAT=y   CONFIG_SYS_CBSIZE=4096   CONFIG_SYS_PBSIZE=4160
+        CONFIG_CMD_BCB=y
+    and run olddefconfig.  (HOSTCFLAGS=-DOPENSSL_ENGINE_STUBS is needed with a
+    current OpenSSL.)
+
+Run:  python3 run.py <workdir> <build>/u-boot.bin base.dtb overlay.dtbo first-loader-tree.dtb
+
+The kernels in the fixtures are tiny arm64 Images that print a marker on the
+virtual UART; the cases check which marker appears.  qemu_uboot.py is the
+driver (preload files, type commands, dump memory over QMP), dtcompare.py
+compares two trees property by property, mkfixture.py builds the card image.
