@@ -23,6 +23,7 @@
  * loader adds, not a fixed list of names.  The built tree needs room to grow;
  * the command opens it up by 128 KiB, so the memory behind it must be free.
  */
+#include <blk.h>
 #include <command.h>
 #include <env.h>
 #include <errno.h>
@@ -34,6 +35,7 @@
 #include <linux/sizes.h>
 #include <malloc.h>
 #include <mapmem.h>
+#include <part.h>
 #include <vsprintf.h>
 #include <asm/global_data.h>
 
@@ -516,6 +518,63 @@ U_BOOT_CMD(mbarena, MBA_MAX_AREAS + 2, 0, do_mbarena,
 	   "<first-loader-tree-addr> <name>:<hexsize>[:low] [...]\n"
 	   "    - sets the variable <name> to the address of each area; ':low'\n"
 	   "      asks for the lowest 2 MiB aligned place instead of the highest;\n"
-	   "      the areas"
+	   "      the areas\n"
 	   "      avoid reserved regions, the initrd, the tree, the frame buffer\n"
 	   "      and this loader, and are released again when the command ends");
+
+/*
+ * mbread: read a byte range of a partition into memory.
+ *
+ * The scripts know where a file is in a partition in bytes (the fallback copy
+ * of ROM 1 inside the boot partition); the block size depends on the storage
+ * (4 KiB on UFS, 512 bytes on a card).  The offset must be a multiple of the
+ * block size; the read is rounded up to whole blocks, so up to one block
+ * minus one byte past <size> is written at <addr>.
+ */
+static int do_mbread(struct cmd_tbl *cmdtp, int flag, int argc,
+		     char *const argv[])
+{
+	struct disk_partition info;
+	struct blk_desc *desc;
+	ulong off, size, addr, start, blks, n;
+	void *buf;
+
+	if (argc != 6)
+		return CMD_RET_USAGE;
+	if (part_get_info_by_dev_and_name_or_num(argv[1], argv[2], &desc,
+						 &info, 0) < 0) {
+		printf("mbread: no partition %s %s\n", argv[1], argv[2]);
+		return CMD_RET_FAILURE;
+	}
+	off = hextoul(argv[3], NULL);
+	size = hextoul(argv[4], NULL);
+	addr = hextoul(argv[5], NULL);
+	if (!size || !desc->blksz || off % desc->blksz) {
+		printf("mbread: offset %#lx is not a multiple of the block size %lu\n",
+		       off, desc->blksz);
+		return CMD_RET_FAILURE;
+	}
+	start = off / desc->blksz;
+	blks = DIV_ROUND_UP(size, desc->blksz);
+	if (start + blks > info.size) {
+		printf("mbread: %#lx bytes at %#lx run past the end of %s %s\n",
+		       size, off, argv[1], argv[2]);
+		return CMD_RET_FAILURE;
+	}
+	buf = map_sysmem(addr, blks * desc->blksz);
+	n = blk_dread(desc, info.start + start, blks, buf);
+	unmap_sysmem(buf);
+	if (n != blks) {
+		printf("mbread: read %lu of %lu blocks\n", n, blks);
+		return CMD_RET_FAILURE;
+	}
+	printf("mbread: %#lx bytes from %s %s at %#lx\n", size, argv[1],
+	       argv[2], off);
+	return CMD_RET_SUCCESS;
+}
+
+U_BOOT_CMD(mbread, 6, 0, do_mbread,
+	   "read a byte range of a partition into memory",
+	   "<interface> <dev>#<partname> <hex offset> <hex size> <addr>\n"
+	   "    - the offset must be a multiple of the block size; the read is\n"
+	   "      rounded up to whole blocks");
