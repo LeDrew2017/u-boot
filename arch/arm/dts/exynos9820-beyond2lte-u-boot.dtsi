@@ -18,6 +18,7 @@
 
 #include <dt-bindings/clock/samsung,exynos9820.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/gpio/gpio.h>
 #include "exynos-pinctrl.h"
 
 / {
@@ -210,5 +211,28 @@
 		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
 		samsung,pin-drv = <3>;
+	};
+};
+
+/*
+ * The bus of the MAX77705 (PMIC, charger and the USB-C switch), driven in
+ * software on its own two pins: the controller behind it (USI CMGP3) has no
+ * driver here.  Lines are only pulled low or released, the pull-ups are on
+ * the board.  Used for one thing: S-BOOT leaves the USB-C data lines open,
+ * and the USB-C switch at 0x25 has to be told to route them to the AP's UART
+ * (console on D+/D-) or USB (fastboot).  Samsung calls this bus i2c14.
+ */
+/ {
+	aliases {
+		i2c14 = &max77705_i2c;
+	};
+
+	max77705_i2c: i2c-max77705 {
+		compatible = "i2c-gpio";
+		scl-gpios = <&gpm12 0 GPIO_ACTIVE_HIGH>;
+		sda-gpios = <&gpm13 0 GPIO_ACTIVE_HIGH>;
+		i2c-gpio,delay-us = <5>;
+		#address-cells = <1>;
+		#size-cells = <0>;
 	};
 };
