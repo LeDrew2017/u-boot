@@ -20,6 +20,7 @@
 #include <dm/ofnode.h>
 #include <efi.h>
 #include <efi_loader.h>
+#include <exynos_usbdrd_phy.h>
 #include <env.h>
 #include <errno.h>
 #include <fastboot.h>
@@ -1590,4 +1591,13 @@ void fastboot_oem_board(char *cmd_parameter, void *data, u32 size, char *respons
 	}
 
 	fastboot_okay("koniec odczytu", response);
+}
+
+/*
+ * Last thing before an OS starts: hand the USB PHY over in the state a kernel
+ * that S-Boot would have started expects it in.
+ */
+void board_quiesce_devices(void)
+{
+	exynos_usbdrd_phy_give_back();
 }

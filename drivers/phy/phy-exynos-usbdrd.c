@@ -11,6 +11,7 @@
 #include <dm.h>
 #include <generic-phy.h>
 #include <regmap.h>
+#include <exynos_usbdrd_phy.h>
 #include <syscon.h>
 #include <asm/io.h>
 #include <dm/device_compat.h>
@@ -734,6 +735,28 @@ static int exynos_usbdrd_phy_probe(struct udevice *dev)
 			      EXYNOS_USBDRD_PHY_CONTROL;
 
 	return 0;
+}
+
+/*
+ * Called last before an OS starts.  The USB controller may still be running
+ * a fastboot command at that point (a boot started over fastboot), so it is
+ * not removed; only the PHY registers are put back, which waits on nothing.
+ */
+void exynos_usbdrd_phy_give_back(void)
+{
+	struct udevice *dev;
+	struct uclass *uc;
+
+	uclass_id_foreach_dev(UCLASS_PHY, dev, uc) {
+		struct exynos_usbdrd_phy *phy_drd;
+
+		if (!device_active(dev) ||
+		    dev->driver != DM_DRIVER_GET(exynos_usbdrd_phy))
+			continue;
+		phy_drd = dev_get_priv(dev);
+		if (phy_drd->variant == EXYNOS9820_USBDRD_PHY)
+			exynos9820_usbdrd_restore_found(phy_drd);
+	}
 }
 
 static const struct phy_ops exynos_usbdrd_phy_ops = {
