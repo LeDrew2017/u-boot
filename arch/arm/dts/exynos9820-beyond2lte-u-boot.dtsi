@@ -104,6 +104,43 @@
 		 */
 	};
 
+	/*
+	 * The card slot.  Values are the ones the stock overlay of this phone
+	 * gives the controller (node dwmmc2@13D00000 of the tree S-BOOT
+	 * merges); the clocks are the card clock chain of CMU_FSYS1.
+	 *
+	 * What is NOT here is power.  The card is supplied by two rails of the
+	 * main PMIC (LDO15M, fixed 2.8 V, and LDO2M, 1.8 to 2.8 V), and that
+	 * PMIC is reachable only through the power management firmware, for
+	 * which this loader has no driver.  The card works here only if the
+	 * first loader left both rails on; that is not known and is the first
+	 * thing to find out on the phone (mmc info).
+	 *
+	 * Card detect is the pin gpa1-5 in the stock tree; this loader is built
+	 * with MMC_BROKEN_CD and assumes a card is there, a missing one then
+	 * shows as a failed scan.
+	 */
+	mmc_card: mmc@13d00000 {
+		compatible = "samsung,exynos7-dw-mshc-smu";
+		reg = <0x13d00000 0x2000>;
+		interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clocks = <&cmu_fsys1 CLK_GOUT_FSYS1_MMC_CARD_I_ACLK>,
+			 <&cmu_fsys1 CLK_GOUT_FSYS1_MMC_CARD_SDCLKIN>;
+		clock-names = "biu", "ciu";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4>;
+
+		fifo-depth = <0x40>;
+		bus-width = <4>;
+		samsung,dw-mshc-ciu-div = <3>;
+		samsung,dw-mshc-sdr-timing = <0 2>;
+		samsung,dw-mshc-ddr-timing = <0 2>;
+	};
+
 	ufs_phy: phy@13d64000 {
 		compatible = "samsung,exynos9820-ufs-phy";
 		/*
@@ -137,5 +174,41 @@
 		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
+	};
+};
+
+/*
+ * The pins of the card slot, function 2 of the first pins of gpf1.  Drive
+ * strength and pull are the stock overlay's (sd2-clk, sd2-cmd, sd2-bus-width1
+ * and sd2-bus-width4 of its pin controller): the clock level 4 with no pull,
+ * the others level 3 with a pull up.
+ */
+&pinctrl_fsys1 {
+	sd2_clk: sd2-clk-pins {
+		samsung,pins = "gpf1-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <4>;
+	};
+
+	sd2_cmd: sd2-cmd-pins {
+		samsung,pins = "gpf1-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <3>;
+	};
+
+	sd2_bus1: sd2-bus-width1-pins {
+		samsung,pins = "gpf1-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <3>;
+	};
+
+	sd2_bus4: sd2-bus-width4-pins {
+		samsung,pins = "gpf1-3", "gpf1-4", "gpf1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <3>;
 	};
 };
