@@ -190,9 +190,20 @@ void fastboot_multiresponse(int cmd, char *response)
 						  "[console record overflowed, output lost]");
 			} else if (console_record_isempty()) {
 				console_record_reset();
+				gd->flags |= GD_FLG_RECORD;
 				fastboot_okay(NULL, response);
 			} else {
-				int ret = console_record_readline(buf, sizeof(buf) - 5);
+				int ret;
+
+				/*
+				 * Record nothing while the buffer is sent: a
+				 * line printed while sending (a USB driver
+				 * warning, say) would be read back and sent
+				 * again, without end.  Recording resumes once
+				 * the buffer is empty.
+				 */
+				gd->flags &= ~GD_FLG_RECORD;
+				ret = console_record_readline(buf, sizeof(buf) - 5);
 
 				if (ret < 0)
 					fastboot_fail("Error reading console", response);
