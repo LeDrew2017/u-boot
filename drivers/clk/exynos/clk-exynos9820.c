@@ -61,6 +61,7 @@ enum exynos9820_cmu_id {
 #define CLK_CON_MUX_MUX_CLKCMU_FSYS0A_USBDP_DEBUG	0x1058
 #define CLK_CON_MUX_MUX_CLKCMU_FSYS1_BUS	0x1068
 #define CLK_CON_MUX_MUX_CLKCMU_FSYS1_UFS_EMBD	0x1078
+#define CLK_CON_MUX_MUX_CLKCMU_FSYS1_MMC_CARD	0x106c
 #define CLK_CON_MUX_MUX_CLKCMU_PERIC0_BUS	0x10b8
 #define CLK_CON_MUX_MUX_CLKCMU_PERIC0_IP	0x10bc
 #define CLK_CON_MUX_MUX_CLKCMU_PERIS_BUS	0x10c8
@@ -91,6 +92,7 @@ enum exynos9820_cmu_id {
 #define CLK_CON_GAT_GATE_CLKCMU_FSYS0A_USB31DRD	0x2064
 #define CLK_CON_GAT_GATE_CLKCMU_FSYS0A_USBDP_DEBUG	0x2068
 #define CLK_CON_GAT_GATE_CLKCMU_FSYS1_UFS_EMBD	0x2080
+#define CLK_CON_GAT_CLKCMU_FSYS1_MMC_CARD	0x2004
 #define CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS	0x20bc
 #define CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP	0x20c0
 #define CLK_CON_GAT_GATE_CLKCMU_PERIS_BUS	0x20cc
@@ -141,6 +143,9 @@ PNAME(mout_cmu_fsys1_bus_p)	= { "dout_pll_shared0_div4",
 PNAME(mout_cmu_fsys1_ufs_embd_p) = { OSCCLK, "dout_pll_shared0_div4",
 				     "dout_pll_shared2_div2",
 				     "dout_pll_shared4_div2" };
+PNAME(mout_cmu_fsys1_mmc_card_p) = { OSCCLK, "fout_pll_shared2",
+				     "fout_pll_shared4",
+				     "dout_pll_shared0_div4" };
 PNAME(mout_cmu_peric0_bus_p)	= { "dout_pll_shared0_div4",
 				    "dout_pll_shared2_div2" };
 PNAME(mout_cmu_apm_bus_p)	= { "dout_pll_shared0_div3",
@@ -180,6 +185,9 @@ static const struct samsung_mux_clock top_mux_cmu_clks[] = {
 	    CLK_CON_MUX_MUX_CLKCMU_FSYS1_BUS, 0, 2),
 	MUX(CLK_MOUT_CMU_FSYS1_UFS_EMBD, "mout_cmu_fsys1_ufs_embd",
 	    mout_cmu_fsys1_ufs_embd_p, CLK_CON_MUX_MUX_CLKCMU_FSYS1_UFS_EMBD,
+	    0, 2),
+	MUX(CLK_MOUT_CMU_FSYS1_MMC_CARD, "mout_cmu_fsys1_mmc_card",
+	    mout_cmu_fsys1_mmc_card_p, CLK_CON_MUX_MUX_CLKCMU_FSYS1_MMC_CARD,
 	    0, 2),
 	MUX(CLK_MOUT_CMU_PERIC0_BUS, "mout_cmu_peric0_bus",
 	    mout_cmu_peric0_bus_p, CLK_CON_MUX_MUX_CLKCMU_PERIC0_BUS, 0, 1),
@@ -230,6 +238,9 @@ static const struct samsung_gate_clock top_gate_clks[] = {
 	GATE(CLK_GOUT_CMU_FSYS1_UFS_EMBD, "gout_cmu_fsys1_ufs_embd",
 	     "mout_cmu_fsys1_ufs_embd", CLK_CON_GAT_GATE_CLKCMU_FSYS1_UFS_EMBD,
 	     21, CLK_IS_CRITICAL, 0),
+	GATE(CLK_GOUT_CMU_FSYS1_MMC_CARD, "gout_cmu_fsys1_mmc_card",
+	     "mout_cmu_fsys1_mmc_card", CLK_CON_GAT_CLKCMU_FSYS1_MMC_CARD, 21,
+	     CLK_IS_CRITICAL, 0),
 	GATE(CLK_GOUT_CMU_PERIC0_BUS, "gout_cmu_peric0_bus",
 	     "mout_cmu_peric0_bus", CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS, 21,
 	     CLK_IS_CRITICAL, 0),
@@ -497,6 +508,11 @@ U_BOOT_DRIVER(exynos9820_cmu_fsys0a) = {
 
 #define PLL_CON0_MUX_CLKCMU_FSYS1_BUS_USER	0x0100
 #define PLL_CON0_MUX_CLKCMU_FSYS1_UFS_EMBD_USER	0x0180
+#define PLL_CON0_MUX_CLKCMU_FSYS1_MMC_CARD_USER	0x0120
+#define CLK_CON_MUX_MUX_CLK_FSYS1_MMC_CARD	0x1004
+#define CLK_CON_DIV_DIV_CLK_FSYS1_MMC_CARD	0x1804
+#define CLK_CON_GAT_MMC_CARD_I_ACLK		0x2028
+#define CLK_CON_GAT_MMC_CARD_SDCLKIN		0x202c
 #define CLK_CON_MUX_MUX_CLK_FSYS1_BUS		0x1000
 #define CLK_CON_DIV_DIV_CLK_FSYS1_BUS		0x1800
 #define CLK_CON_GAT_UFS_EMBD_I_ACLK		0x2094
@@ -515,6 +531,8 @@ static const struct samsung_fixed_rate_clock fsys1_frate_clks[] = {
 PNAME(mout_fsys1_bus_user_p)	= { OSCCLK, "gout_cmu_fsys1_bus" };
 PNAME(mout_fsys1_bus_p)		= { "mout_fsys1_bus_user", "fout_pll_mmc" };
 PNAME(mout_fsys1_ufs_embd_user_p) = { OSCCLK, "dout_cmu_fsys1_ufs_embd" };
+PNAME(mout_fsys1_mmc_card_user_p) = { OSCCLK, "gout_cmu_fsys1_mmc_card" };
+PNAME(mout_fsys1_mmc_card_p)	= { "mout_fsys1_mmc_card_user", "fout_pll_mmc" };
 
 static const struct samsung_mux_clock fsys1_mux_clks[] = {
 	MUX(CLK_MOUT_FSYS1_BUS_USER, "mout_fsys1_bus_user",
@@ -524,11 +542,18 @@ static const struct samsung_mux_clock fsys1_mux_clks[] = {
 	MUX(CLK_MOUT_FSYS1_UFS_EMBD_USER, "mout_fsys1_ufs_embd_user",
 	    mout_fsys1_ufs_embd_user_p,
 	    PLL_CON0_MUX_CLKCMU_FSYS1_UFS_EMBD_USER, 4, 1),
+	MUX(CLK_MOUT_FSYS1_MMC_CARD_USER, "mout_fsys1_mmc_card_user",
+	    mout_fsys1_mmc_card_user_p,
+	    PLL_CON0_MUX_CLKCMU_FSYS1_MMC_CARD_USER, 4, 1),
+	MUX(CLK_MOUT_FSYS1_MMC_CARD, "mout_fsys1_mmc_card",
+	    mout_fsys1_mmc_card_p, CLK_CON_MUX_MUX_CLK_FSYS1_MMC_CARD, 0, 1),
 };
 
 static const struct samsung_div_clock fsys1_div_clks[] = {
 	DIV(CLK_DOUT_FSYS1_BUS, "dout_fsys1_bus", "mout_fsys1_bus",
 	    CLK_CON_DIV_DIV_CLK_FSYS1_BUS, 0, 4),
+	DIV(CLK_DOUT_FSYS1_MMC_CARD, "dout_fsys1_mmc_card",
+	    "mout_fsys1_mmc_card", CLK_CON_DIV_DIV_CLK_FSYS1_MMC_CARD, 0, 9),
 };
 
 /*
@@ -544,6 +569,16 @@ static const struct samsung_gate_clock fsys1_gate_clks[] = {
 	     CLK_CON_GAT_UFS_EMBD_I_CLK_UNIPRO, 21, 0, 0),
 	GATE(CLK_GOUT_FSYS1_UFS_EMBD_I_FMP_CLK, "gout_fsys1_ufs_embd_i_fmp_clk",
 	     "dout_fsys1_bus", CLK_CON_GAT_UFS_EMBD_I_FMP_CLK, 21, 0, 0),
+	/*
+	 * The two clocks of the card host.  The one that feeds the card clock
+	 * passes a rate request on to the divider above it, which is how the
+	 * driver of this host sets the card's speed.
+	 */
+	GATE(CLK_GOUT_FSYS1_MMC_CARD_I_ACLK, "gout_fsys1_mmc_card_i_aclk",
+	     "dout_fsys1_bus", CLK_CON_GAT_MMC_CARD_I_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_FSYS1_MMC_CARD_SDCLKIN, "gout_fsys1_mmc_card_sdclkin",
+	     "dout_fsys1_mmc_card", CLK_CON_GAT_MMC_CARD_SDCLKIN, 21,
+	     CLK_SET_RATE_PARENT, 0),
 };
 
 static const struct samsung_clk_group fsys1_cmu_clks[] = {
