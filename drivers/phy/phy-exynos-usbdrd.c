@@ -198,7 +198,59 @@ struct exynos_usbdrd_phy {
 	u32 extrefclk;
 	enum exynos_usbdrd_phy_variant variant;
 	u32 pmu_offset;
+	/* Exynos9820: the PHY as the previous loader left it, see below */
+	bool found_saved;
+	u32 found[7];
+	unsigned int found_pmu;
 };
+
+/*
+ * The registers the Exynos9820 path writes, in the order they are put back.
+ * A kernel started after U-Boot has to find the PHY as S-Boot leaves it:
+ * with pipe3 still forced on and the SuperSpeed PMA in low power, the
+ * vendor kernel's PIPE3 PLL never locks and the USB controller fails to
+ * probe (-ETIMEDOUT), so there is no USB and no adb (2026-12-20).
+ */
+static const u16 exynos9820_found_regs[] = {
+	EXYNOS850_DRD_SSPPLLCTL,
+	EXYNOS850_DRD_HSP_TEST,
+	EXYNOS850_DRD_HSP,
+	EXYNOS850_DRD_UTMI,
+	EXYNOS850_DRD_SECPMACTL,
+	EXYNOS850_DRD_LINKCTRL,
+	EXYNOS850_DRD_CLKRST,
+};
+
+static_assert(ARRAY_SIZE(exynos9820_found_regs) ==
+	      ARRAY_SIZE(((struct exynos_usbdrd_phy *)0)->found));
+
+static void exynos9820_usbdrd_save_found(struct exynos_usbdrd_phy *phy_drd)
+{
+	int i;
+
+	if (phy_drd->found_saved)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(exynos9820_found_regs); i++)
+		phy_drd->found[i] = readl(phy_drd->reg_phy +
+					  exynos9820_found_regs[i]);
+	regmap_read(phy_drd->reg_pmu, phy_drd->pmu_offset, &phy_drd->found_pmu);
+	phy_drd->found_saved = true;
+}
+
+static void exynos9820_usbdrd_restore_found(struct exynos_usbdrd_phy *phy_drd)
+{
+	int i;
+
+	if (!phy_drd->found_saved)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(exynos9820_found_regs); i++)
+		writel(phy_drd->found[i], phy_drd->reg_phy +
+		       exynos9820_found_regs[i]);
+	regmap_write(phy_drd->reg_pmu, phy_drd->pmu_offset, phy_drd->found_pmu);
+	phy_drd->found_saved = false;
+}
 
 static void exynos_usbdrd_phy_isol(struct exynos_usbdrd_phy *phy_drd,
 				   bool isolate)
@@ -550,8 +602,10 @@ static int exynos_usbdrd_phy_init(struct phy *phy)
 	case EXYNOS7870_USBDRD_PHY:
 		exynos7870_usbdrd_utmi_init(phy);
 		break;
-	case EXYNOS850_USBDRD_PHY:
 	case EXYNOS9820_USBDRD_PHY:
+		exynos9820_usbdrd_save_found(phy_drd);
+		fallthrough;
+	case EXYNOS850_USBDRD_PHY:
 		exynos850_usbdrd_utmi_init(phy);
 		break;
 	default:
@@ -577,8 +631,11 @@ static int exynos_usbdrd_phy_exit(struct phy *phy)
 		exynos7870_usbdrd_utmi_exit(phy);
 		break;
 	case EXYNOS850_USBDRD_PHY:
+		exynos850_usbdrd_utmi_exit(phy);
+		break;
 	case EXYNOS9820_USBDRD_PHY:
 		exynos850_usbdrd_utmi_exit(phy);
+		exynos9820_usbdrd_restore_found(phy_drd);
 		break;
 	default:
 		dev_err(phy->dev, "Failed to recognize phy variant\n");
