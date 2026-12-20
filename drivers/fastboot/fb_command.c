@@ -4,6 +4,9 @@
  */
 
 #include <command.h>
+#include <asm/global_data.h>
+
+DECLARE_GLOBAL_DATA_PTR;
 #include <console.h>
 #include <env.h>
 #include <fastboot.h>
@@ -175,7 +178,17 @@ void fastboot_multiresponse(int cmd, char *response)
 		if (CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_CONSOLE)) {
 			char buf[FASTBOOT_RESPONSE_LEN] = { 0 };
 
-			if (console_record_isempty()) {
+			if (gd->flags & GD_FLG_RECORD_OVF) {
+				/*
+				 * The buffer filled up and recording stopped
+				 * taking output.  What it holds can still be
+				 * read: say that something was lost and go on,
+				 * rather than refusing every read from now on.
+				 */
+				gd->flags &= ~GD_FLG_RECORD_OVF;
+				fastboot_response("INFO", response, "%s",
+						  "[console record overflowed, output lost]");
+			} else if (console_record_isempty()) {
 				console_record_reset();
 				fastboot_okay(NULL, response);
 			} else {
