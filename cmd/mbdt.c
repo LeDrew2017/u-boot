@@ -581,6 +581,143 @@ U_BOOT_CMD(mbread, 6, 0, do_mbread,
 	   "      rounded up to whole blocks");
 
 /*
+ * mbpart: succeed quietly if a partition exists, fail quietly if not.  The
+ * menu uses it to offer an OS only once its partitions are there.  With a
+ * variable name, that variable is set to the partition's size in bytes (hex).
+ */
+static int do_mbpart(struct cmd_tbl *cmdtp, int flag, int argc,
+		     char *const argv[])
+{
+	struct disk_partition info;
+	struct blk_desc *desc;
+
+	if (argc != 3 && argc != 4)
+		return CMD_RET_USAGE;
+	if (part_get_info_by_dev_and_name_or_num(argv[1], argv[2], &desc,
+						 &info, 0) < 0)
+		return CMD_RET_FAILURE;
+	if (argc == 4)
+		env_set_hex(argv[3], (ulong)info.size * info.blksz);
+	return CMD_RET_SUCCESS;
+}
+
+U_BOOT_CMD(mbpart, 4, 0, do_mbpart,
+	   "test whether a partition exists (no output)",
+	   "<interface> <dev>#<partname> [<size var>]\n"
+	   "    - with a variable, set it to the partition size in bytes (hex)");
+
+/*
+ * mbdtsel: choose the tree for this board from an Android DT table (dtb and
+ * dtbo partitions, magic d7b7ab1e, all fields big endian).  Samsung's tables
+ * give each entry a range of board revisions in custom[0] and custom[1], the
+ * revision in the top byte: the entry for revision r is the first one with
+ * custom[0] <= r << 24 <= custom[1].  With "-" the revision is read from
+ * androidboot.revision= in the first loader's command line.  This is the entry the first loader
+ * picks too (androidboot.dtbo_idx on the S10+, revision 26: index 9, range
+ * 0x1a000000..0xff000000).  Sets <addr var> and <size var> to the entry's
+ * tree inside the table and, if given, <index var> to its index (decimal,
+ * for androidboot.dtbo_idx).
+ */
+#define MB_DTT_MAGIC	0xd7b7ab1e
+
+/* androidboot.revision= from /chosen/bootargs of the first loader's tree */
+static int mb_first_loader_revision(ulong *rev)
+{
+	const char *args, *p, *key = "androidboot.revision=";
+	ulong fdt = env_get_hex("prevbl_fdt_addr", 0);
+	const void *blob;
+	int node, len;
+
+	if (!fdt)
+		return -ENOENT;
+	blob = map_sysmem(fdt, 0);
+	node = fdt_path_offset(blob, "/chosen");
+	args = node < 0 ? NULL : fdt_getprop(blob, node, "bootargs", &len);
+	p = args ? strstr(args, key) : NULL;
+	if (p)
+		*rev = dectoul(p + strlen(key), NULL);
+	unmap_sysmem(blob);
+	return p ? 0 : -ENOENT;
+}
+
+static int do_mbdtsel(struct cmd_tbl *cmdtp, int flag, int argc,
+		      char *const argv[])
+{
+	const fdt32_t *h, *e;
+	ulong addr, rev, want;
+	u32 total, hsize, esize, count, eoff, i;
+	char buf[24];
+
+	if (argc != 5 && argc != 6)
+		return CMD_RET_USAGE;
+	addr = hextoul(argv[1], NULL);
+	if (!strcmp(argv[2], "-")) {
+		if (mb_first_loader_revision(&rev)) {
+			printf("mbdtsel: no androidboot.revision from the first loader\n");
+			return CMD_RET_FAILURE;
+		}
+	} else {
+		rev = dectoul(argv[2], NULL);
+	}
+	if (rev > 0xff) {
+		printf("mbdtsel: revision %lu out of range\n", rev);
+		return CMD_RET_FAILURE;
+	}
+	want = rev << 24;
+
+	h = map_sysmem(addr, 32);
+	if (fdt32_to_cpu(h[0]) != MB_DTT_MAGIC) {
+		printf("mbdtsel: no DT table at %#lx\n", addr);
+		unmap_sysmem(h);
+		return CMD_RET_FAILURE;
+	}
+	total = fdt32_to_cpu(h[1]);
+	hsize = fdt32_to_cpu(h[2]);
+	esize = fdt32_to_cpu(h[3]);
+	count = fdt32_to_cpu(h[4]);
+	eoff = fdt32_to_cpu(h[5]);
+	unmap_sysmem(h);
+	if (hsize < 32 || esize < 32 || eoff < hsize || count > 256 ||
+	    eoff + (u64)count * esize > total) {
+		printf("mbdtsel: damaged DT table at %#lx\n", addr);
+		return CMD_RET_FAILURE;
+	}
+
+	for (i = 0; i < count; i++) {
+		u32 dsize, doff, c0, c1;
+
+		e = map_sysmem(addr + eoff + i * esize, 32);
+		dsize = fdt32_to_cpu(e[0]);
+		doff = fdt32_to_cpu(e[1]);
+		c0 = fdt32_to_cpu(e[4]);
+		c1 = fdt32_to_cpu(e[5]);
+		unmap_sysmem(e);
+		if (want < c0 || want > c1)
+			continue;
+		if (!dsize || (u64)doff + dsize > total) {
+			printf("mbdtsel: entry %u runs past the table\n", i);
+			return CMD_RET_FAILURE;
+		}
+		env_set_hex(argv[3], addr + doff);
+		env_set_hex(argv[4], dsize);
+		if (argc == 6) {
+			snprintf(buf, sizeof(buf), "%u", i);
+			env_set(argv[5], buf);
+		}
+		printf("mbdtsel: revision %lu: entry %u of %u\n", rev, i, count);
+		return CMD_RET_SUCCESS;
+	}
+	printf("mbdtsel: no entry for revision %lu in %u entries\n", rev, count);
+	return CMD_RET_FAILURE;
+}
+
+U_BOOT_CMD(mbdtsel, 6, 0, do_mbdtsel,
+	   "choose the tree for a board revision from an Android DT table",
+	   "<table addr> <decimal revision | -> <addr var> <size var> [<index var>]\n"
+	   "    - the entry whose custom[0]..custom[1] range holds revision << 24;\n"
+	   "      '-' takes androidboot.revision from the first loader's tree");
+
+/*
  * mbtext: print the text in a range of memory, such as a log the first
  * loader leaves behind.  Bytes that are not printable ASCII, tab or newline
  * are left out.  With a needle, only the part ending at its last occurrence
