@@ -264,6 +264,10 @@ static void exynos_env_setup(void)
 		*ptr = '-';
 	env_set("board", buf);
 
+	/* The device's name for people (the menu header), e.g. "Samsung Galaxy S10+ (SM-G975F)" */
+	if (!ofnode_read_string_index(ofnode_root(), "model", 0, &dev_compatible))
+		env_set("model", dev_compatible);
+
 	/*
 	 * NOTE: Board name usually goes as <manufacturer>-<codename>, but
 	 * upstream device trees for Exynos SoCs are <soc>-<codename>.
@@ -1041,8 +1045,12 @@ int board_late_init(void)
  * The generic boot menu takes every line it draws from the environment, so all
  * of this is a matter of setting variables: bootmenu_hdr_<n> above the entries,
  * bootmenu_<n> for the entries themselves, bootmenu_ftr_<n> below them.
- * Changing language is then setting them again and asking for the menu once
- * more, which is what the bmenu command below does.
+ *
+ * The board draws the frame, header and footer, the same on every screen, and
+ * names every item in the chosen language (mb_t_* in the environment).  The
+ * items themselves, which systems there are and what each does, are made by
+ * the multi-OS script (include/env/samsung/multiboot.env) from those names.
+ * Changing language is setting them again and asking for the menu once more.
  *
  * Nothing here mixes languages: a line is either wholly in the chosen one or
  * it is a name, a number or a unit, which are the same everywhere.
@@ -1059,7 +1067,19 @@ enum exynos_lang {
 struct exynos_menu_text {
 	const char *code;	/* what to write in the environment	*/
 	const char *own_name;	/* what the language calls itself	*/
-	const char *entry[8];
+	const char *boot_menu;	/* titles of the two screens		*/
+	const char *tools;
+	const char *recovery;	/* "ROM 2 Recovery"			*/
+	const char *card;	/* "SD card: <entry>"			*/
+	const char *scan_card;
+	const char *reboot;
+	const char *power_off;
+	const char *fastboot;
+	const char *download;
+	const char *uefi_boot;
+	const char *uefi_maint;
+	const char *storage;
+	const char *driver_tree;
 	const char *language;
 	const char *back;
 	const char *keys;
@@ -1075,62 +1095,60 @@ struct exynos_menu_text {
 static const struct exynos_menu_text exynos_menu_lang[EXYNOS_LANG_COUNT] = {
 	{
 		.code = "de", .own_name = "Deutsch",
-		.entry = { "System starten", "Fastboot-Modus", "UEFI-Wartung",
-			   "Neustart", "Ausschalten", "Speicher-Diagnose",
-			   "Treiberbaum", "Download-Modus" },
+		.boot_menu = "Startmenü", .tools = "Werkzeuge",
+		.recovery = "Recovery", .card = "SD-Karte",
+		.scan_card = "SD-Karte einlesen",
+		.reboot = "Neustart", .power_off = "Ausschalten",
+		.fastboot = "Fastboot-Modus", .download = "Download-Modus",
+		.uefi_boot = "UEFI-Bootmanager", .uefi_maint = "UEFI-Wartung",
+		.storage = "Speicher-Diagnose", .driver_tree = "Treiberbaum",
 		.language = "Sprache", .back = "Zurück",
 		.keys = "VOL+/-  bewegen   POWER  wählen",
 		.banks = "%u MB in %u Bänken",
 		.no_link = "Verbindung fehlt", .unknown = "unbekannt",
 	}, {
 		.code = "en", .own_name = "English",
-		.entry = { "Continue boot", "Fastboot mode", "UEFI maintenance",
-			   "Reboot", "Power off", "Storage diagnostics",
-			   "Driver tree", "Download mode" },
+		.boot_menu = "Boot menu", .tools = "Tools",
+		.recovery = "Recovery", .card = "SD card",
+		.scan_card = "Scan SD card",
+		.reboot = "Reboot", .power_off = "Power off",
+		.fastboot = "Fastboot mode", .download = "Download mode",
+		.uefi_boot = "UEFI boot manager", .uefi_maint = "UEFI maintenance",
+		.storage = "Storage diagnostics", .driver_tree = "Driver tree",
 		.language = "Language", .back = "Back",
 		.keys = "VOL+/-  move      POWER  select",
 		.banks = "%u MB in %u banks",
 		.no_link = "link did not come up", .unknown = "unknown",
 	}, {
 		.code = "es", .own_name = "Español",
-		.entry = { "Iniciar el sistema", "Modo Fastboot",
-			   "Mantenimiento UEFI", "Reiniciar", "Apagar",
-			   "Diagnóstico de disco", "Árbol de controladores",
-			   "Modo Download" },
+		.boot_menu = "Menú de arranque", .tools = "Herramientas",
+		.recovery = "Recovery", .card = "Tarjeta SD",
+		.scan_card = "Leer la tarjeta SD",
+		.reboot = "Reiniciar", .power_off = "Apagar",
+		.fastboot = "Modo Fastboot", .download = "Modo Download",
+		.uefi_boot = "Gestor de arranque UEFI",
+		.uefi_maint = "Mantenimiento UEFI",
+		.storage = "Diagnóstico de disco",
+		.driver_tree = "Árbol de controladores",
 		.language = "Idioma", .back = "Volver",
 		.keys = "VOL+/-  mover     POWER  elegir",
 		.banks = "%u MB en %u bancos",
 		.no_link = "sin enlace", .unknown = "desconocido",
 	}, {
 		.code = "pl", .own_name = "Polski",
-		.entry = { "Uruchom system", "Tryb Fastboot", "Obsługa UEFI",
-			   "Restart", "Wyłącz", "Diagnostyka pamięci",
-			   "Drzewo sterowników", "Tryb Download" },
+		.boot_menu = "Menu startowe", .tools = "Narzędzia",
+		.recovery = "Recovery", .card = "Karta SD",
+		.scan_card = "Odczytaj kartę SD",
+		.reboot = "Restart", .power_off = "Wyłącz",
+		.fastboot = "Tryb Fastboot", .download = "Tryb Download",
+		.uefi_boot = "Menedżer rozruchu UEFI", .uefi_maint = "Obsługa UEFI",
+		.storage = "Diagnostyka pamięci",
+		.driver_tree = "Drzewo sterowników",
 		.language = "Język", .back = "Wstecz",
 		.keys = "VOL+/-  ruch      POWER  wybierz",
 		.banks = "%u MB w %u bankach",
 		.no_link = "łącze nie wstało", .unknown = "nieznany",
 	},
-};
-
-/* What each entry does, in the same order, and the same in every language. */
-static const char * const exynos_menu_cmd[8] = {
-	/*
-	 * Each of these ends by asking for the menu again, because selecting
-	 * an entry leaves it: without that, a command which returns drops to
-	 * a command line that two volume keys cannot type into, and the next
-	 * keypress is read there as a command. The three that never return,
-	 * reset, poweroff and the one that reboots into Download mode, have
-	 * nothing to add.
-	 */
-	"boot; bootmenu",
-	"run fastbootcmd; bootmenu",
-	"eficonfig; bootmenu",
-	"reset",
-	"poweroff",
-	"run diag_storage",
-	"run diag_dm",
-	"run dlmode",
 };
 
 #define EXYNOS_MENU_NAME	"B E Y O N D   B O O T"
@@ -1424,53 +1442,70 @@ static void exynos_menu_hardware(const struct exynos_menu_text *txt, int cols)
 	exynos_menu_field("bootmenu_hdr", 9, cols, "UART", con_rate, "1;33");
 }
 
+/* The names the multi-OS script gives its items, in the chosen language. */
+static void exynos_menu_texts(const struct exynos_menu_text *txt)
+{
+	env_set("mb_t_menu", txt->boot_menu);
+	env_set("mb_t_tools", txt->tools);
+	env_set("mb_t_recovery", txt->recovery);
+	env_set("mb_t_card", txt->card);
+	env_set("mb_t_scan", txt->scan_card);
+	env_set("mb_t_reboot", txt->reboot);
+	env_set("mb_t_poweroff", txt->power_off);
+	env_set("mb_t_fastboot", txt->fastboot);
+	env_set("mb_t_download", txt->download);
+	env_set("mb_t_efiboot", txt->uefi_boot);
+	env_set("mb_t_eficonfig", txt->uefi_maint);
+	env_set("mb_t_storage", txt->storage);
+	env_set("mb_t_dm", txt->driver_tree);
+	env_set("mb_t_lang", txt->language);
+	env_set("mb_t_back", txt->back);
+}
+
+enum exynos_menu_page {
+	EXYNOS_PAGE_MAIN,
+	EXYNOS_PAGE_TOOLS,
+	EXYNOS_PAGE_LANG,
+};
+
 /**
- * exynos_menu_build() - put the whole menu into the environment
+ * exynos_menu_build() - put the frame of one screen into the environment
  *
- * @lang_list:	true to offer the languages instead of the usual entries
+ * @page:	which screen: its title, and for the languages its entries too
+ *
+ * The header names the loader and the phone, then what was found, then the
+ * screen; the footer the keys and the build.  It is the same on every screen
+ * but for the title, so moving between them does not move the entries.
  */
-static void exynos_menu_build(bool lang_list)
+static void exynos_menu_build(enum exynos_menu_page page)
 {
 	const struct exynos_menu_text *txt = exynos_menu_chosen();
 	char buf[EXYNOS_MENU_MAX_COLS * 2];
 	int cols = exynos_menu_cols();
+	const char *title;
 	int i, n = 0;
 
+	exynos_menu_texts(txt);
 	if (!cols)
 		return;
 
 	exynos_menu_rule("bootmenu_hdr", 0, cols);
 	exynos_menu_middle("bootmenu_hdr", 1, cols, EXYNOS_MENU_NAME, "1;33");
-	snprintf(buf, sizeof(buf), "%s  .  %s",
-		 env_get("platform") ? : "", env_get("board") ? : "");
+	if (env_get("model"))
+		snprintf(buf, sizeof(buf), "%s", env_get("model"));
+	else
+		snprintf(buf, sizeof(buf), "%s  .  %s",
+			 env_get("platform") ? : "", env_get("board") ? : "");
 	exynos_menu_middle("bootmenu_hdr", 2, cols, buf, "33");
 	exynos_menu_rule("bootmenu_hdr", 3, cols);
 	exynos_menu_hardware(txt, cols);
 	exynos_menu_rule("bootmenu_hdr", 10, cols);
 
-	if (lang_list) {
-		for (i = 0; i < EXYNOS_LANG_COUNT; i++) {
-			snprintf(buf, sizeof(buf), "%s=setenv menu_lang %s; bmenu; bootmenu",
-				 exynos_menu_lang[i].own_name,
-				 exynos_menu_lang[i].code);
-			exynos_menu_var("bootmenu", n++, buf);
-		}
-		snprintf(buf, sizeof(buf), "%s=bmenu; bootmenu", txt->back);
-		exynos_menu_var("bootmenu", n++, buf);
-	} else {
-		for (i = 0; i < 8; i++) {
-			snprintf(buf, sizeof(buf), "%s=%s", txt->entry[i],
-				 exynos_menu_cmd[i]);
-			exynos_menu_var("bootmenu", n++, buf);
-		}
-		snprintf(buf, sizeof(buf), "%s=bmenu lang; bootmenu",
-			 txt->language);
-		exynos_menu_var("bootmenu", n++, buf);
-	}
-
-	/* Whatever the longer list left behind has to go, or it stays on. */
-	for (i = n; i < EXYNOS_LANG_COUNT + 9; i++)
-		exynos_menu_var("bootmenu", i, NULL);
+	title = page == EXYNOS_PAGE_TOOLS ? txt->tools :
+		page == EXYNOS_PAGE_LANG ? txt->language : txt->boot_menu;
+	exynos_menu_middle("bootmenu_hdr", 11, cols, title, "1;37");
+	exynos_menu_rule("bootmenu_hdr", 12, cols);
+	exynos_menu_var("bootmenu_hdr", 13, NULL);
 
 	exynos_menu_rule("bootmenu_ftr", 0, cols);
 	exynos_menu_middle("bootmenu_ftr", 1, cols, txt->keys, "33");
@@ -1483,20 +1518,49 @@ static void exynos_menu_build(bool lang_list)
 	exynos_menu_middle("bootmenu_ftr", 2, cols,
 			   U_BOOT_DATE " " U_BOOT_TIME, "33");
 	exynos_menu_rule("bootmenu_ftr", 3, cols);
+	exynos_menu_var("bootmenu_ftr", 4, NULL);
+
+	if (page != EXYNOS_PAGE_LANG)
+		return;
+
+	/*
+	 * The languages, each back to the main screen in itself, and the way
+	 * back to Tools.  The script's screens end their own lists; this one
+	 * ends its own.
+	 */
+	for (i = 0; i < EXYNOS_LANG_COUNT; i++) {
+		snprintf(buf, sizeof(buf),
+			 "%s=setenv menu_lang %s; run mb_menu; bootmenu",
+			 exynos_menu_lang[i].own_name, exynos_menu_lang[i].code);
+		exynos_menu_var("bootmenu", n++, buf);
+	}
+	snprintf(buf, sizeof(buf), "%s=run mb_menu_tools; bootmenu", txt->back);
+	exynos_menu_var("bootmenu", n++, buf);
+	exynos_menu_var("bootmenu", n, NULL);
 }
 
 static int do_bmenu(struct cmd_tbl *cmdtp, int flag, int argc,
 		    char *const argv[])
 {
-	exynos_menu_build(argc > 1 && !strcmp(argv[1], "lang"));
+	enum exynos_menu_page page = EXYNOS_PAGE_MAIN;
+
+	if (argc > 1 && !strcmp(argv[1], "tools"))
+		page = EXYNOS_PAGE_TOOLS;
+	else if (argc > 1 && !strcmp(argv[1], "lang"))
+		page = EXYNOS_PAGE_LANG;
+	else if (argc > 1 && strcmp(argv[1], "main"))
+		return CMD_RET_USAGE;
+
+	exynos_menu_build(page);
 
 	return 0;
 }
 
 U_BOOT_CMD(bmenu, 2, 1, do_bmenu,
-	   "rebuild the board's boot menu",
-	   "       - the usual entries\n"
-	   "bmenu lang  - the list of languages"
+	   "draw the frame of the board's boot menu",
+	   "[main]  - the frame of the main screen\n"
+	   "bmenu tools   - the frame of the Tools screen\n"
+	   "bmenu lang    - the list of languages, frame and entries"
 );
 
 int misc_init_r(void)
@@ -1516,7 +1580,7 @@ int misc_init_r(void)
 		log_warning("%s: carrying on without storage (%d)\n",
 				    __func__, ret);
 
-	exynos_menu_build(false);
+	exynos_menu_build(EXYNOS_PAGE_MAIN);
 
 	return exynos_fastboot_setup();
 }
