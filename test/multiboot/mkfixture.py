@@ -71,6 +71,19 @@ def entry(name, title, image, extra=""):
     add("entries/%s.conf" % name,
         ("e_title=%s\ne_image=%s\ne_sha256=%s\n%s" % (title, image, hashlib.sha256(data).hexdigest(), extra)).encode())
 
+def dttable(blobs_ranges):
+    """An Android DT table as Samsung builds it: entry i covers board
+    revisions custom[0] >> 24 .. custom[1] >> 24 (all fields big endian)."""
+    n = len(blobs_ranges)
+    off = 32 + 32 * n
+    head = struct.pack(">8I", 0xd7b7ab1e, 0, 32, 32, n, 32, 2048, 0)
+    ents, data = b"", b""
+    for blob, lo, hi in blobs_ranges:
+        ents += struct.pack(">8I", len(blob), off + len(data), 0, 0, lo << 24, hi << 24, 0, 0)
+        data += blob
+    t = head + ents + data
+    return t[:4] + struct.pack(">I", len(t)) + t[8:]
+
 rd = os.urandom(8192)
 long_arg = " ".join("x%d=%s" % (i, "y" * 20) for i in range(60))
 add("rom1/boot.img", bootimg(gzip.compress(kernel("ROM1-FROM-CARD")), rd, " androidboot.super_partition=system"))
@@ -86,7 +99,9 @@ entry("bad", "Corrupted entry", "bad/boot.img")
 entry("long", "Long command line", "long/boot.img", "e_cmdline=%s\n" % long_arg)
 files["bad/boot.img"] = files["bad/boot.img"][:-1] + bytes([files["bad/boot.img"][-1] ^ 1])   # hash no longer matches
 add("entries/nohash.conf", b"e_title=No hash\ne_image=rom1/boot.img\n")
-add("boot.txt", b"mb_entries=rom1 rom2 bad nohash long\nmb_default=rom1\n")
+add("rom2/test/boot.img", bootimg(kernel("ROM2-TEST-FROM-CARD"), rd, " androidboot.super_partition=super2"))
+entry("rom2test", "ROM 2 test kernel", "rom2/test/boot.img", "e_dt=slot\ne_slot=2\n")
+add("boot.txt", b"mb_entries=rom1 rom2 bad nohash long rom2test\nmb_default=rom1\n")
 
 # the boot partition: this loader (any bytes will do) and the fallback, packed by mb-pack.py
 import importlib.util
@@ -114,12 +129,17 @@ shutil.rmtree(os.path.join(out, "cardroot"), ignore_errors=True)
 for p, d in files.items():
     fp = os.path.join(root, p); os.makedirs(os.path.dirname(fp), exist_ok=True); open(fp, "wb").write(d)
 MIB = 1 << 20
-total = 490 * MIB
+total = 520 * MIB
 disk = os.path.join(out, "card.img")
 open(disk, "wb").truncate(total)
 subprocess.run(["sfdisk", "-q", disk], input=("label: gpt\nstart=2048, size=%d, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=card\n"
                "size=2048, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=misc\n"
-               "size=%d, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=boot\n" % ((400 * MIB) // 512, (64 * MIB) // 512)).encode(), check=True)
+               "size=%d, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=boot\n"
+               "size=16384, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=boot2\n"
+               "size=16384, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=recovery2\n"
+               "size=2048, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=dtb2\n"
+               "size=4096, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name=dtbo2\n"
+               % ((400 * MIB) // 512, (64 * MIB) // 512)).encode(), check=True)
 part = os.path.join(out, "p1.img"); open(part, "wb").truncate(400 * MIB)
 subprocess.run(["mkfs.vfat", "-F", "32", "-n", "CARD", part], check=True, stdout=subprocess.DEVNULL)
 subprocess.run(["mcopy", "-s", "-i", part, root, "::/"], check=True)
@@ -127,8 +147,16 @@ with open(disk, "r+b") as f, open(part, "rb") as p:
     f.seek(2048 * 512); shutil.copyfileobj(p, f)
 os.unlink(part)
 starts = [int(m) for m in __import__("re").findall(r"start=\s*(\d+)", subprocess.run(["sfdisk", "-d", disk], capture_output=True, text=True).stdout)]
+# ROM 2 installed in slot 2: its boot and recovery images and its own trees
+ov_blob = open(ov, "rb").read()
+slot = [bootimg(kernel("ROM2-SLOT"), rd, " androidboot.super_partition=super2"),
+        bootimg(kernel("ROM2-RECOVERY"), rd, " androidboot.super_partition=super2"),
+        dttable([(open(base, "rb").read(), 0x00, 0xff)]),
+        dttable([(ov_blob, 0x04, 0x0f), (ov_blob, 0x10, 0x19), (ov_blob, 0x1a, 0xff)])]
 with open(disk, "r+b") as f:
     f.seek(starts[2] * 512); f.write(bootpart)
+    for i, blob in enumerate(slot):
+        f.seek(starts[3 + i] * 512); f.write(blob)
 nocard = os.path.join(out, "nocard.img")
 subprocess.run(["cp", "--sparse=always", disk, nocard], check=True)
 with open(nocard, "r+b") as f:
