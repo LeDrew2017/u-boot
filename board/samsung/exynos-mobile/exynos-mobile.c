@@ -1151,7 +1151,11 @@ static const struct exynos_menu_text exynos_menu_lang[EXYNOS_LANG_COUNT] = {
 	},
 };
 
-#define EXYNOS_MENU_NAME	"B E Y O N D   B O O T"
+/*
+ * The loader's name at the top of every screen.  The same on every device;
+ * a build or a user can set its own in menu_name.
+ */
+#define EXYNOS_MENU_NAME	"FrEeRuNnEr4EvEr multi-boot"
 #define EXYNOS_MENU_MAX_COLS	96
 
 static const struct exynos_menu_text *exynos_menu_chosen(void)
@@ -1490,7 +1494,8 @@ static void exynos_menu_build(enum exynos_menu_page page)
 		return;
 
 	exynos_menu_rule("bootmenu_hdr", 0, cols);
-	exynos_menu_middle("bootmenu_hdr", 1, cols, EXYNOS_MENU_NAME, "1;33");
+	exynos_menu_middle("bootmenu_hdr", 1, cols,
+			   env_get("menu_name") ? : EXYNOS_MENU_NAME, "1;33");
 	if (env_get("model"))
 		snprintf(buf, sizeof(buf), "%s", env_get("model"));
 	else
